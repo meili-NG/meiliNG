@@ -10,6 +10,7 @@ import {
   FieldLabel,
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { useCaptcha } from "@/hooks/use-captcha"
 import { ApiError } from "@/lib/api"
 import {
   confirmOwnershipCode,
@@ -36,13 +37,14 @@ export function ForgotPasswordView({
   const [ownershipToken, setOwnershipToken] = useState("")
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
+  const captcha = useCaptcha()
 
   async function onIdentifySubmit(event: FormEvent) {
     event.preventDefault()
     setError(null)
     setPending(true)
     try {
-      const token = await requestOwnershipCode({ email })
+      const token = await requestOwnershipCode({ email }, captcha.token)
       setOwnershipToken(token)
       setStep("code")
     } catch (err) {
@@ -53,6 +55,8 @@ export function ForgotPasswordView({
       )
     } finally {
       setPending(false)
+      // A challenge response is single-use.
+      captcha.reset()
     }
   }
 
@@ -245,10 +249,12 @@ export function ForgotPasswordView({
             </FieldDescription>
           </Field>
         </FieldGroup>
+        {captcha.element}
         <PendingButton
           type="submit"
           className="w-full"
           pending={pending}
+          disabled={captcha.required && !captcha.token}
           pendingLabel="Sending…"
         >
           Send code

@@ -112,12 +112,20 @@ function ownershipBody(target: OwnershipTarget): Record<string, string> {
     : { phone: target.phone.trim() }
 }
 
+/**
+ * Send a verification code to target. captchaToken is the challenge response
+ * when the instance requires one (see useCaptcha).
+ */
 export async function requestOwnershipCode(
   target: OwnershipTarget,
+  captchaToken?: string,
 ): Promise<string> {
   const data = await apiJson<{ token: string }>("/v2/auth/verify", {
     method: "POST",
-    body: JSON.stringify(ownershipBody(target)),
+    body: JSON.stringify({
+      ...ownershipBody(target),
+      ...(captchaToken ? { captchaToken } : {}),
+    }),
   })
   if (!data.token) {
     throw new Error("verification could not be started")

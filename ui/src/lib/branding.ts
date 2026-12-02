@@ -12,7 +12,15 @@ export type Branding = {
   supportUrl?: string
   /** Identifiers the sign-in form accepts. */
   signIn: SignInOptions
+  /**
+   * The bot challenge required before a verification code is sent, when the
+   * server has one enabled.
+   */
+  captcha?: CaptchaWidget
 }
+
+/** A challenge the client renders; its response is sent as captchaToken. */
+export type CaptchaWidget = { provider: string; siteKey?: string }
 
 export type SignInOptions = { username: boolean; email: boolean }
 
@@ -22,6 +30,7 @@ type InstanceResponse = {
   logoUrl?: string
   supportUrl?: string
   signIn?: Partial<SignInOptions>
+  captcha?: Partial<CaptchaWidget>
 }
 
 const DEFAULT_BRANDING: Branding = {
@@ -44,6 +53,9 @@ export function fetchBranding(): Promise<Branding> {
           username: data.signIn?.username ?? true,
           email: data.signIn?.email ?? true,
         },
+        captcha: data.captcha?.provider
+          ? { provider: data.captcha.provider, siteKey: data.captcha.siteKey }
+          : undefined,
       }
       if (current.logoUrl) setFavicon(current.logoUrl)
       return current

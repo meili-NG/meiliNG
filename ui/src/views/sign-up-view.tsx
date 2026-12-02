@@ -10,6 +10,7 @@ import {
   FieldLabel,
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { useCaptcha } from "@/hooks/use-captcha"
 import { ApiError } from "@/lib/api"
 import {
   beginSignIn,
@@ -53,6 +54,11 @@ export function SignUpView({
   // Which channel the verification step is confirming (email or phone).
   const [verifyTarget, setVerifyTarget] = useState<OwnershipTarget | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const captcha = useCaptcha(
+    Boolean(
+      config?.emailVerificationRequired || config?.phoneVerificationRequired,
+    ),
+  )
   const [pending, setPending] = useState(false)
 
   useEffect(() => {
@@ -122,13 +128,13 @@ export function SignUpView({
       // after the email step completes (see onVerifySubmit).
       if (config?.emailVerificationRequired && email) {
         const target: OwnershipTarget = { email }
-        const token = await requestOwnershipCode(target)
+        const token = await requestOwnershipCode(target, captcha.token)
         setOwnershipToken(token)
         setVerifyTarget(target)
         setStep("verify")
       } else if (config?.phoneVerificationRequired && phone) {
         const target: OwnershipTarget = { phone }
-        const token = await requestOwnershipCode(target)
+        const token = await requestOwnershipCode(target, captcha.token)
         setOwnershipToken(token)
         setVerifyTarget(target)
         setStep("verify")
@@ -139,6 +145,8 @@ export function SignUpView({
       setError(err instanceof ApiError ? err.message : "Sign-up failed")
     } finally {
       setPending(false)
+      // A challenge response is single-use.
+      captcha.reset()
     }
   }
 
@@ -317,10 +325,12 @@ export function SignUpView({
             />
           </Field>
         </FieldGroup>
+        {captcha.element}
         <PendingButton
           type="submit"
           className="w-full"
           pending={pending || !config}
+          disabled={captcha.required && !captcha.token}
           pendingLabel="Creating…"
         >
           Create account
