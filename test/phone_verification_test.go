@@ -82,3 +82,38 @@ func TestPhoneVerificationGoesThroughTheMappedProvider(t *testing.T) {
 		}
 	})
 }
+
+// Password reset proves ownership through the same endpoint as sign-up, so
+// turning sign-up off must not turn off verification; only SignUp refuses.
+func TestOwnershipVerificationWorksWithSignUpDisabled(t *testing.T) {
+	env := newFeatureEnvWithConfig(t, func(cfg *config.MeilingConfig) {
+		cfg.AuthConfig.SignUp.AllowSignUp = false
+		cfg.NotificationConfig.Keys = map[string]string{string(notify.NotifyKeyPhoneVerificationCode): testPhoneNotifier.Name()}
+	})
+
+	resp := mustJSONRequest(t, env.server, http.MethodPost, "/v2/auth/verify", map[string]any{"phone": "+1 202-555-0124"}, nil)
+	var issued types.SignUpTokenResponse
+	decodeJSONBody(t, resp, &issued)
+	if resp.StatusCode != http.StatusOK || issued.Token == "" {
+		t.Fatalf("request status = %d, token = %q, want a code sent", resp.StatusCode, issued.Token)
+	}
+
+	testPhoneNotifier.mu.Lock()
+	code := testPhoneNotifier.code
+	testPhoneNotifier.mu.Unlock()
+	resp = mustJSONRequest(t, env.server, http.MethodPost, "/v2/auth/verify", map[string]any{
+		"phone": "+1 202-555-0124", "ownershipToken": issued.Token, "response": code,
+	}, nil)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("verify status = %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+
+	resp = mustJSONRequest(t, env.server, http.MethodPost, "/v2/auth/signup", map[string]any{
+		"username": "nosignup", "password": "correct horse battery staple", "phone": "+1 202-555-0124", "ownershipToken": issued.Token,
+	}, nil)
+	resp.Body.Close()
+	if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusCreated {
+		t.Fatalf("sign-up status = %d, want it refused while sign-up is disabled", resp.StatusCode)
+	}
+}

@@ -354,7 +354,9 @@ type OwnershipVerifyRequest struct {
 	Language       string
 }
 
-// OwnershipVerify handles ownership verification for sign-up
+// OwnershipVerify proves control of an email address or phone number. Both
+// sign-up and password reset (IForgot) consume the resulting token, so it
+// works whether or not sign-up is allowed: SignUp checks AllowSignUp itself.
 func OwnershipVerify(req *OwnershipVerifyRequest) (string, error) {
 	cfg := req.Config
 	if cfg == nil {
@@ -362,10 +364,6 @@ func OwnershipVerify(req *OwnershipVerifyRequest) (string, error) {
 	}
 	if req.TokenServices == nil {
 		return "", meilingErrors.NewMeilingError(meilingErrors.ErrInvalidRequest, "token services required")
-	}
-
-	if !cfg.AuthConfig.SignUp.AllowSignUp {
-		return "", meilingErrors.NewMeilingError(meilingErrors.ErrAccessDenied, "signup is disabled")
 	}
 
 	manager := req.TokenServices.Ownership()
