@@ -100,6 +100,7 @@ func (r *V2Router) registerApplicationRoutes(v2API huma.API) {
 	r.registerOAuth2ClientSecretsRoutes(oauth2API)
 	r.registerOAuth2ClientRedirectURIsRoutes(oauth2API)
 	r.registerOAuth2ClientLogoutRoutes(oauth2API)
+	r.registerOAuth2ClientTokenSigningRoutes(oauth2API)
 	r.registerOAuth2ClientAudiencesRoutes(oauth2API)
 	r.registerOAuth2ClientAuthRoutes(oauth2API)
 }

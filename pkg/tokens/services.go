@@ -121,6 +121,7 @@ func (s *Services) DeviceCode() *DeviceCodeManager {
 func cloneConfig(cfg config.MeilingConfig) config.MeilingConfig {
 	cfg.TokenConfig.JWT.AcceptingAlgorithms = append([]string(nil), cfg.TokenConfig.JWT.AcceptingAlgorithms...)
 	cfg.TokenConfig.JWT.AcceptingIssuers = append([]string(nil), cfg.TokenConfig.JWT.AcceptingIssuers...)
+	cfg.TokenConfig.JWT.SigningKeys = append([]config.JwtSigningKeyConfig(nil), cfg.TokenConfig.JWT.SigningKeys...)
 	cfg.ValkeyConfig.InitAddress = append([]string(nil), cfg.ValkeyConfig.InitAddress...)
 	return cfg
 }

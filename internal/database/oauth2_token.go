@@ -167,7 +167,22 @@ func (l *ApplicationConsentLog) IssueIDToken(tokenServices *tokens.Services, non
 	if auth != nil {
 		content.SID, content.AuthTime, content.AMR, content.ACR = auth.SID, auth.AuthTime, auth.AMR, auth.ACR
 	}
-	return tokens.GenerateIDToken(tokenServices, l.ApplicationID.String(), content)
+	return tokens.GenerateIDToken(tokenServices, l.ApplicationID.String(), l.idTokenSignedResponseAlg(), content)
+}
+
+// idTokenSignedResponseAlg returns the algorithm the log's client registered
+// for its ID tokens, or "" for the primary one.
+func (l *ApplicationConsentLog) idTokenSignedResponseAlg() string {
+	db, err := GetDatabase()
+	if err != nil {
+		return ""
+	}
+	var algs []string
+	if err := db.Model(&OauthClient{}).Where("application_id = ?", l.ApplicationID).
+		Pluck("id_token_signed_response_alg", &algs).Error; err != nil || len(algs) == 0 {
+		return ""
+	}
+	return algs[0]
 }
 
 func (l *ApplicationConsentLog) IssueTokensWithGrantType(tokenServices *tokens.Services, accessType string, grantType string) (accessToken string, refreshToken string, err error) {

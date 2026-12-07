@@ -59,7 +59,7 @@ func (c *WellKnownController) HandleOpenIDConfiguration(ctx context.Context, inp
 			SubjectTypesSupported: []string{
 				"public",
 			},
-			IDTokenSigningAlgValuesSupported:   []string{cfg.TokenConfig.JWT.Algorithm},
+			IDTokenSigningAlgValuesSupported:   c.TokenServices().JWT().SigningAlgorithms(),
 			TokenEndpoint:                      c.generateAddress(hostname, "/v2/oauth2/token"),
 			IntrospectionEndpoint:              c.generateAddress(hostname, "/v2/oauth2/introspect"),
 			RevocationEndpoint:                 c.generateAddress(hostname, "/v2/oauth2/revoke"),

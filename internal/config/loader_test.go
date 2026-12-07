@@ -93,6 +93,24 @@ func TestLoadConfigFromPathWithBackupCodeJSON(t *testing.T) {
 	}
 }
 
+// A config file from before signingKeys still loads: its
+// additionalPublicKeyPaths become verification-only signing keys.
+func TestLoadConfigMigratesAdditionalPublicKeyPaths(t *testing.T) {
+	dir := writeConfig(t, configFileName, `{"token":{"jwt":{"additionalPublicKeyPaths":["old.pub"],"signingKeys":[{"algorithm":"ml-dsa-65","privateKeyPath":"pq.key"}]}}}`)
+
+	cfg, err := loadConfig(filepath.Join(dir, configFileName), environ(nil))
+	if err != nil {
+		t.Fatalf("loadConfig: %v", err)
+	}
+	keys := cfg.TokenConfig.JWT.SigningKeys
+	if len(keys) != 2 || keys[0].Algorithm != "ML-DSA-65" || keys[0].PrivateKeyPath != "pq.key" || keys[1].PublicKeyPath != "old.pub" || keys[1].IsSigning() {
+		t.Fatalf("SigningKeys = %+v", keys)
+	}
+	if cfg.TokenConfig.JWT.AdditionalPublicKeyPaths != nil {
+		t.Fatalf("AdditionalPublicKeyPaths = %v, want it cleared", cfg.TokenConfig.JWT.AdditionalPublicKeyPaths)
+	}
+}
+
 // writeConfig writes a config file named name into a fresh directory and
 // returns the directory.
 func writeConfig(t *testing.T, name, content string) string {

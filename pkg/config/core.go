@@ -27,6 +27,9 @@ type MeilingConfig struct {
 }
 
 func (c *MeilingConfig) PostProcess() error {
+	// Before the sub-configs' MigrateLegacy clears what it moves.
+	c.WarnDeprecated()
+
 	err := c.ServerConfig.PostProcess()
 	if err != nil {
 		return err

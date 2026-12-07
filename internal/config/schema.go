@@ -127,6 +127,13 @@ func (s *configSchema) walk(t reflect.Type, parent []string) {
 			continue
 		}
 
+		// An embedded struct without a key of its own (`json:",squash"`)
+		// lends its keys to the parent, as mapstructure and encoding/json read it.
+		if f.Anonymous && isNestedConfig(f.Type) && strings.Split(f.Tag.Get(keyTag), ",")[0] == "" {
+			s.walk(f.Type, parent)
+			continue
+		}
+
 		name := fieldKey(f)
 		if name == "" {
 			continue

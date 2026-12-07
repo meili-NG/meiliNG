@@ -85,3 +85,27 @@ func (c *RedirectURIsController) HandleSetLogoutSettings(ctx context.Context, in
 	}
 	return &LogoutSettingsOutput{Body: settings}, nil
 }
+
+// HandleGetTokenSigning returns how the application's ID tokens are signed.
+// NOTE: Ownership validation is enforced by middleware at the route level
+func (c *RedirectURIsController) HandleGetTokenSigning(ctx context.Context, input *TokenSigningInput) (*TokenSigningOutput, error) {
+	settings, err := api.GetOAuth2ClientTokenSigning(input.AppID, c.TokenServices().JWT().SigningAlgorithms())
+	if err != nil {
+		return nil, err
+	}
+	return &TokenSigningOutput{Body: settings}, nil
+}
+
+// HandleSetTokenSigning sets the algorithm the application's ID tokens are signed with.
+// NOTE: Ownership validation is enforced by middleware at the route level
+func (c *RedirectURIsController) HandleSetTokenSigning(ctx context.Context, input *SetTokenSigningInput) (*TokenSigningOutput, error) {
+	available := c.TokenServices().JWT().SigningAlgorithms()
+	if err := api.SetOAuth2ClientTokenSigning(input.AppID, input.Body, available); err != nil {
+		return nil, err
+	}
+	settings, err := api.GetOAuth2ClientTokenSigning(input.AppID, available)
+	if err != nil {
+		return nil, err
+	}
+	return &TokenSigningOutput{Body: settings}, nil
+}

@@ -1,23 +1,38 @@
 package tokens
 
 import (
+	"crypto"
 	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/pem"
-	"io"
+	"errors"
+	"fmt"
+	"io/fs"
 	"log"
 	"os"
 	"runtime"
+
+	"github.com/go-jose/go-jose/v4"
 )
 
 // keyFileMode is the mode new key files get. An existing file keeps its own.
 const keyFileMode = 0o600
 
-// createKeyFile opens path for writing, creating it with keyFileMode.
-func createKeyFile(path string) (*os.File, error) {
-	return os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, keyFileMode)
+// writeKeyFile writes data to path, creating it with keyFileMode.
+func writeKeyFile(path string, data []byte) error {
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, keyFileMode)
+	if err != nil {
+		return err
+	}
+	if _, err := file.Write(data); err != nil {
+		file.Close()
+		return err
+	}
+	return file.Close()
 }
 
 // warnUnsafePermissions logs when a private key file is accessible to the
@@ -31,215 +46,132 @@ func warnUnsafePermissions(path string) {
 	}
 }
 
-func loadPEM(path string) ([]byte, error) {
-	privateKeyFile, err := os.Open(path)
+// loadOrGeneratePrivateKey loads the private key at path, generating one for
+// alg there when the file does not exist. A PKCS #1 or SEC 1 key is rewritten
+// as PKCS #8.
+func loadOrGeneratePrivateKey(path string, alg jose.SignatureAlgorithm) (crypto.Signer, error) {
+	if path == "" {
+		return nil, errors.New("private key path is not set")
+	}
+
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return generatePrivateKey(path, alg)
+	}
 	if err != nil {
-		panic(err)
+		return nil, err
 	}
-	defer privateKeyFile.Close()
-
-	privateKeyBytes, err := io.ReadAll(privateKeyFile)
-	if err != nil {
-		panic(err)
-	}
-
-	privateKeyPEM, _ := pem.Decode(privateKeyBytes)
-	if privateKeyPEM == nil {
-		panic("Error while decoding private key located at " + path)
-	}
-	return privateKeyPEM.Bytes, nil
-}
-
-func loadRSAPrivateKey(path string) *rsa.PrivateKey {
 	warnUnsafePermissions(path)
-	privateKeyPEM, err := loadPEM(path)
-	if err != nil {
-		panic(err)
+
+	block, _ := pem.Decode(data)
+	if block == nil {
+		return nil, fmt.Errorf("%s: no PEM block found", path)
 	}
 
-	privateKey, err := x509.ParsePKCS8PrivateKey(privateKeyPEM)
+	parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
 	if err != nil {
-		// try parsing as PKCS1
-		privateKey, err = x509.ParsePKCS1PrivateKey(privateKeyPEM)
-		if err != nil {
-			panic(err)
+		var legacyErr error
+		if parsed, legacyErr = x509.ParsePKCS1PrivateKey(block.Bytes); legacyErr != nil {
+			if parsed, legacyErr = x509.ParseECPrivateKey(block.Bytes); legacyErr != nil {
+				return nil, fmt.Errorf("%s: %w", path, err)
+			}
 		}
-
 		// resave as PKCS8
-		serialized, err := x509.MarshalPKCS8PrivateKey(privateKey)
-		if err == nil {
-			privateKeyPEM := &pem.Block{
-				Type:  "PRIVATE KEY",
-				Bytes: serialized,
-			}
-			_ = savePEM(path, privateKeyPEM)
+		if serialized, err := x509.MarshalPKCS8PrivateKey(parsed); err == nil {
+			_ = writeKeyFile(path, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: serialized}))
 		}
 	}
 
-	if privateKey, ok := privateKey.(*rsa.PrivateKey); ok {
-		return privateKey
-	}
-
-	panic("Invalid private key type")
-}
-
-func loadRSAPublicKey(path string) *rsa.PublicKey {
-	publicKeyPEM, err := loadPEM(path)
-	if err != nil {
-		panic(err)
-	}
-
-	publicKey, err := x509.ParsePKCS1PublicKey(publicKeyPEM)
-	if err == nil {
-		return publicKey
-	}
-
-	genericPublicKey, parsePKIXErr := x509.ParsePKIXPublicKey(publicKeyPEM)
-	if parsePKIXErr != nil {
-		panic(err)
-	}
-
-	rsaPublicKey, ok := genericPublicKey.(*rsa.PublicKey)
+	key, ok := parsed.(crypto.Signer)
 	if !ok {
-		panic("Invalid public key type")
+		return nil, fmt.Errorf("%s: unsupported private key type %T", path, parsed)
 	}
-
-	return rsaPublicKey
+	return key, nil
 }
 
-func savePEM(path string, block *pem.Block) error {
-	privateKeyFile, err := createKeyFile(path)
+// newRSAKeyBits is the modulus size of generated RSA keys.
+const newRSAKeyBits = 3072
+
+func generatePrivateKey(path string, alg jose.SignatureAlgorithm) (crypto.Signer, error) {
+	var key crypto.Signer
+	var err error
+	switch alg {
+	case jose.RS256, jose.RS384, jose.RS512, jose.PS256, jose.PS384, jose.PS512:
+		key, err = rsa.GenerateKey(rand.Reader, newRSAKeyBits)
+	case jose.ES256:
+		key, err = ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	case jose.ES384:
+		key, err = ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	case jose.ES512:
+		key, err = ecdsa.GenerateKey(elliptic.P521(), rand.Reader)
+	case jose.MLDSA44:
+		key, err = mldsa.GenerateKey(mldsa.MLDSA44())
+	case jose.MLDSA65:
+		key, err = mldsa.GenerateKey(mldsa.MLDSA65())
+	case jose.MLDSA87:
+		key, err = mldsa.GenerateKey(mldsa.MLDSA87())
+	default:
+		return nil, fmt.Errorf("cannot generate a key for %s", alg)
+	}
 	if err != nil {
-		return err
-	}
-	defer privateKeyFile.Close()
-
-	if err := pem.Encode(privateKeyFile, block); err != nil {
-		return err
+		return nil, err
 	}
 
-	return nil
+	serialized, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		return nil, err
+	}
+	if err := writeKeyFile(path, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: serialized})); err != nil {
+		return nil, err
+	}
+	log.Printf("generated a new %s JWT signing key at %s", alg, path)
+	return key, nil
 }
 
-func tryLoadRSAPublicKey(path string, privateKey *rsa.PrivateKey) *rsa.PublicKey {
-	if _, err := os.Stat(path); os.IsNotExist(err) || path == "" {
-		if path != "" {
-			// save public key
-			publicKeyPEM := &pem.Block{
-				Type:  "RSA PUBLIC KEY",
-				Bytes: x509.MarshalPKCS1PublicKey(&privateKey.PublicKey),
-			}
+// loadPublicKey loads the public key at path, in SubjectPublicKeyInfo or
+// PKCS #1 (RSA) form.
+func loadPublicKey(path string) (crypto.PublicKey, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	block, _ := pem.Decode(data)
+	if block == nil {
+		return nil, fmt.Errorf("%s: no PEM block found", path)
+	}
 
-			_ = savePEM(path, publicKeyPEM)
-		} else if privateKey != nil {
-			return &privateKey.PublicKey
-		} else {
-			return nil
+	key, err := x509.ParsePKIXPublicKey(block.Bytes)
+	if err != nil {
+		rsaKey, rsaErr := x509.ParsePKCS1PublicKey(block.Bytes)
+		if rsaErr != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
 		}
+		return rsaKey, nil
 	}
-
-	publicKey := loadRSAPublicKey(path)
-
-	// check if public key matches the private key
-	if publicKey.N.Cmp(privateKey.N) != 0 {
-		panic("Public key does not match the private key")
-	}
-
-	return publicKey
+	return key, nil
 }
 
-func loadECDSAPrivateKey(path string) *ecdsa.PrivateKey {
-	warnUnsafePermissions(path)
-	privateKeyPEM, err := loadPEM(path)
-	if err != nil {
-		panic(err)
+// ensurePublicKey checks the public key file at path matches public, writing
+// it when the file does not exist. An empty path is skipped.
+func ensurePublicKey(path string, public crypto.PublicKey) error {
+	if path == "" {
+		return nil
 	}
 
-	privateKey, err := x509.ParseECPrivateKey(privateKeyPEM)
-	if err != nil {
-		panic(err)
-	}
-
-	return privateKey
-}
-
-func tryLoadECDSAPublicKey(path string, privateKey *ecdsa.PrivateKey) *ecdsa.PublicKey {
-	if _, err := os.Stat(path); os.IsNotExist(err) || path == "" {
-		if path != "" {
-			// save public key
-			publicKeyPEM, err := x509.MarshalPKIXPublicKey(&privateKey.PublicKey)
-			if err != nil {
-				panic(err)
-			}
-
-			publicKeyBlock := &pem.Block{
-				Type:  "ECDSA PUBLIC KEY",
-				Bytes: publicKeyPEM,
-			}
-
-			_ = savePEM(path, publicKeyBlock)
-		} else if privateKey != nil {
-			return &privateKey.PublicKey
-		} else {
-			return nil
+	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+		serialized, err := x509.MarshalPKIXPublicKey(public)
+		if err != nil {
+			return err
 		}
+		return writeKeyFile(path, pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: serialized}))
 	}
 
-	ecdsaPublicKey := loadECDSAPublicKey(path)
-
-	// check if public key matches the private key
-	if ecdsaPublicKey.X.Cmp(privateKey.X) != 0 || ecdsaPublicKey.Y.Cmp(privateKey.Y) != 0 {
-		panic("Public key does not match the private key")
-	}
-
-	return ecdsaPublicKey
-}
-
-func loadECDSAPublicKey(path string) *ecdsa.PublicKey {
-	publicKeyPEM, err := loadPEM(path)
-	if err != nil {
-		panic(err)
-	}
-
-	publicKey, err := x509.ParsePKIXPublicKey(publicKeyPEM)
-	if err != nil {
-		panic(err)
-	}
-
-	ecdsaPublicKey, ok := publicKey.(*ecdsa.PublicKey)
-	if !ok {
-		panic("Invalid public key type")
-	}
-
-	return ecdsaPublicKey
-}
-
-func generateRSAKey(privateKeyPath string) error {
-	// Generate RSA private key
-	privateKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	stored, err := loadPublicKey(path)
 	if err != nil {
 		return err
 	}
-
-	// Save private key to file
-	privateKeyFile, err := createKeyFile(privateKeyPath)
-	if err != nil {
-		return err
+	if equal, ok := stored.(interface{ Equal(crypto.PublicKey) bool }); !ok || !equal.Equal(public) {
+		return fmt.Errorf("public key %s does not match the private key", path)
 	}
-	defer privateKeyFile.Close()
-
-	serialized, err := x509.MarshalPKCS8PrivateKey(privateKey)
-	if err != nil {
-		return err
-	}
-
-	privateKeyPEM := &pem.Block{
-		Type:  "PRIVATE KEY",
-		Bytes: serialized,
-	}
-	if err := pem.Encode(privateKeyFile, privateKeyPEM); err != nil {
-		return err
-	}
-
 	return nil
 }

@@ -1,6 +1,6 @@
 module github.com/meili-NG/meiliNG/v2
 
-go 1.25.0
+go 1.27.0
 
 require (
 	github.com/ProtonMail/go-crypto v1.3.0
@@ -8,7 +8,7 @@ require (
 	github.com/danielgtaylor/huma/v2 v2.37.2
 	github.com/getsentry/sentry-go v0.38.0
 	github.com/getsentry/sentry-go/fiber v0.38.0
-	github.com/go-jose/go-jose/v4 v4.1.1
+	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/go-viper/mapstructure/v2 v2.4.0
 	github.com/go-webauthn/webauthn v0.11.2
 	github.com/gofiber/contrib/otelfiber/v2 v2.2.3

@@ -18,7 +18,7 @@ func newRuntimeTestServices(t *testing.T) *Services {
 	t.Helper()
 
 	dir := t.TempDir()
-	privateKeyPath, publicKeyPath := generateRSAKeyPairForTest(t, dir, "runtime")
+	privateKeyPath, publicKeyPath := generateKeyPairForTest(t, dir, "runtime", "RS256")
 
 	return NewServices(&config.MeilingConfig{
 		TokenConfig: config.TokenConfig{JWT: config.JwtConfig{

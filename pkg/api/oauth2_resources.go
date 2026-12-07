@@ -2,6 +2,7 @@ package api
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/meili-NG/meiliNG/v2/internal/database"
@@ -239,6 +240,47 @@ func UnassignOAuth2ClientAudience(clientID string, assignmentID string) error {
 		return meilingErrors.NewInternalServerError("failed to unassign audience", err)
 	}
 
+	return nil
+}
+
+// GetOAuth2ClientTokenSigning returns how the client's ID tokens are signed.
+// available lists the algorithms the instance can sign with.
+func GetOAuth2ClientTokenSigning(clientID string, available []string) (types.ClientTokenSigningSettings, error) {
+	client, err := findOAuth2ClientByID(clientID)
+	if err != nil {
+		return types.ClientTokenSigningSettings{}, err
+	}
+	return types.ClientTokenSigningSettings{
+		ClientTokenSigningPayload: types.ClientTokenSigningPayload{IDTokenSignedResponseAlg: client.IDTokenSignedResponseAlg},
+		AvailableAlgorithms:       available,
+	}, nil
+}
+
+// SetOAuth2ClientTokenSigning sets the algorithm the client's ID and logout
+// tokens are signed with. It must be one of available, or empty for the
+// primary algorithm.
+func SetOAuth2ClientTokenSigning(clientID string, settings types.ClientTokenSigningPayload, available []string) error {
+	alg := strings.TrimSpace(settings.IDTokenSignedResponseAlg)
+	if alg != "" {
+		match := slices.IndexFunc(available, func(a string) bool { return strings.EqualFold(a, alg) })
+		if match < 0 {
+			return meilingErrors.NewMeilingError(meilingErrors.ErrInvalidRequest, "no signing key for algorithm "+alg+"; available: "+strings.Join(available, ", "))
+		}
+		alg = available[match]
+	}
+
+	client, err := findOAuth2ClientByID(clientID)
+	if err != nil {
+		return err
+	}
+	db, err := getDB()
+	if err != nil {
+		return err
+	}
+	if err := db.Model(&database.OauthClient{}).Where("application_id = ?", client.ApplicationID).
+		Update("id_token_signed_response_alg", alg).Error; err != nil {
+		return meilingErrors.NewInternalServerError("failed to save token signing settings", err)
+	}
 	return nil
 }
 

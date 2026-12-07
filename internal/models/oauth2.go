@@ -21,6 +21,11 @@ type OAuthClientFields struct {
 	// FrontchannelLogoutURI is loaded in the browser, with iss and sid, when
 	// such a user signs out. Empty turns front-channel logout off.
 	FrontchannelLogoutURI string `gorm:"column:frontchannel_logout_uri" json:"frontchannelLogoutUri,omitempty"`
+	// IDTokenSignedResponseAlg is the JWS algorithm the client's ID and logout
+	// tokens are signed with (OpenID Connect id_token_signed_response_alg),
+	// such as ML-DSA-44 for a client verifying post-quantum signatures. Empty
+	// uses the instance's primary algorithm.
+	IDTokenSignedResponseAlg string `gorm:"column:id_token_signed_response_alg;not null;default:''" json:"idTokenSignedResponseAlg,omitempty"`
 }
 
 // OAuthPostLogoutRedirectURIFields is a URI the client may send the browser

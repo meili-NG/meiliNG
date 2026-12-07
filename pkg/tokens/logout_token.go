@@ -22,8 +22,9 @@ type LogoutTokenClaims struct {
 }
 
 // GenerateLogoutToken signs a logout token telling clientID that userID
-// signed out of the session sid.
-func GenerateLogoutToken(services *Services, clientID, userID, sid string) (string, error) {
+// signed out of the session sid. Like ID tokens, it is signed with alg, the
+// client's id_token_signed_response_alg.
+func GenerateLogoutToken(services *Services, clientID, alg, userID, sid string) (string, error) {
 	manager := services.JWT()
 	now := time.Now()
 	claims := LogoutTokenClaims{
@@ -38,5 +39,5 @@ func GenerateLogoutToken(services *Services, clientID, userID, sid string) (stri
 		SID:    sid,
 		Events: map[string]map[string]any{BackchannelLogoutEvent: {}},
 	}
-	return manager.GenerateTokenFromCustomClaims(claims, TokenTypeLogoutToken)
+	return manager.GenerateTokenFromCustomClaimsWithAlgorithm(manager.ClientAlgorithm(clientID, alg), claims, TokenTypeLogoutToken)
 }

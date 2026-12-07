@@ -1,6 +1,7 @@
 package tokens
 
 import (
+	"crypto/rsa"
 	"path/filepath"
 	"testing"
 
@@ -11,16 +12,16 @@ import (
 
 func TestJWTManagerGetJWKsAndHeadersSupportKeyRotation(t *testing.T) {
 	dir := t.TempDir()
-	_, oldPublicKeyPath := generateRSAKeyPairForTest(t, dir, "old")
-	newPrivateKeyPath, newPublicKeyPath := generateRSAKeyPairForTest(t, dir, "new")
+	_, oldPublicKeyPath := generateKeyPairForTest(t, dir, "old", "RS256")
+	newPrivateKeyPath, newPublicKeyPath := generateKeyPairForTest(t, dir, "new", "RS256")
 
 	manager := NewJWTManager(&config.MeilingConfig{
 		TokenConfig: config.TokenConfig{JWT: config.JwtConfig{
-			Algorithm:                "RS256",
-			Issuer:                   "https://issuer.example.com",
-			PrivateKeyPath:           newPrivateKeyPath,
-			PublicKeyPath:            newPublicKeyPath,
-			AdditionalPublicKeyPaths: []string{oldPublicKeyPath},
+			Algorithm:      "RS256",
+			Issuer:         "https://issuer.example.com",
+			PrivateKeyPath: newPrivateKeyPath,
+			PublicKeyPath:  newPublicKeyPath,
+			SigningKeys:    []config.JwtSigningKeyConfig{{PublicKeyPath: oldPublicKeyPath}},
 		}},
 	})
 
@@ -29,12 +30,14 @@ func TestJWTManagerGetJWKsAndHeadersSupportKeyRotation(t *testing.T) {
 		t.Fatalf("GetJWKs() returned %d keys, want 2", len(keys))
 	}
 
-	if keys[0].KeyID != manager.keyID {
-		t.Fatalf("active key id = %q, want %q", keys[0].KeyID, manager.keyID)
+	if keys[0].KeyID != manager.KeyID() {
+		t.Fatalf("active key id = %q, want %q", keys[0].KeyID, manager.KeyID())
 	}
 
-	if keys[0].Use != "sig" || keys[1].Use != "sig" {
-		t.Fatalf("unexpected JWK uses: %#v", keys)
+	for _, key := range keys {
+		if _, isRSA := key.Key.(*rsa.PublicKey); key.Use != "sig" || key.Algorithm != string(jose.RS256) || !isRSA {
+			t.Fatalf("unexpected JWK: %#v", key)
+		}
 	}
 
 	token, err := manager.GenerateToken(manager.GetClaims(), "access")
@@ -42,20 +45,26 @@ func TestJWTManagerGetJWKsAndHeadersSupportKeyRotation(t *testing.T) {
 		t.Fatalf("GenerateToken: %v", err)
 	}
 
-	parsed, err := gojwt.ParseSigned(token, manager.GetAcceptableAlgorithms())
+	// go-jose stands in for a relying party's JWT library.
+	parsed, err := gojwt.ParseSigned(token, []jose.SignatureAlgorithm{jose.RS256})
 	if err != nil {
 		t.Fatalf("ParseSigned: %v", err)
 	}
 
-	if len(parsed.Headers) == 0 || parsed.Headers[0].KeyID != manager.keyID {
-		t.Fatalf("token header kid = %#v, want %q", parsed.Headers, manager.keyID)
+	if len(parsed.Headers) == 0 || parsed.Headers[0].KeyID != manager.KeyID() {
+		t.Fatalf("token header kid = %#v, want %q", parsed.Headers, manager.KeyID())
+	}
+
+	var claims gojwt.Claims
+	if err := parsed.Claims(manager.primary().Key.Public(), &claims); err != nil {
+		t.Fatalf("go-jose rejected the signature: %v", err)
 	}
 }
 
 func TestJWTManagerParseTokenClaimsAcceptsOldKeyTokensAfterRotation(t *testing.T) {
 	dir := t.TempDir()
-	oldPrivateKeyPath, oldPublicKeyPath := generateRSAKeyPairForTest(t, dir, "old")
-	newPrivateKeyPath, newPublicKeyPath := generateRSAKeyPairForTest(t, dir, "new")
+	oldPrivateKeyPath, oldPublicKeyPath := generateKeyPairForTest(t, dir, "old", "RS256")
+	newPrivateKeyPath, newPublicKeyPath := generateKeyPairForTest(t, dir, "new", "RS256")
 
 	oldManager := NewJWTManager(&config.MeilingConfig{
 		TokenConfig: config.TokenConfig{JWT: config.JwtConfig{
@@ -68,20 +77,21 @@ func TestJWTManagerParseTokenClaimsAcceptsOldKeyTokensAfterRotation(t *testing.T
 
 	rotatedManager := NewJWTManager(&config.MeilingConfig{
 		TokenConfig: config.TokenConfig{JWT: config.JwtConfig{
-			Algorithm:                "RS256",
-			Issuer:                   "https://issuer.example.com",
-			PrivateKeyPath:           newPrivateKeyPath,
-			PublicKeyPath:            newPublicKeyPath,
-			AdditionalPublicKeyPaths: []string{oldPublicKeyPath},
+			Algorithm:      "RS256",
+			Issuer:         "https://issuer.example.com",
+			PrivateKeyPath: newPrivateKeyPath,
+			PublicKeyPath:  newPublicKeyPath,
+			SigningKeys:    []config.JwtSigningKeyConfig{{PublicKeyPath: oldPublicKeyPath}},
 		}},
 	})
 
 	claims := oldManager.GetClaims()
 	claims.Subject = "old-key-subject"
 
+	// Sign with go-jose, as an older Meiling did.
 	signer, err := jose.NewSigner(jose.SigningKey{
-		Algorithm: jose.SignatureAlgorithm(oldManager.algorithm),
-		Key:       oldManager.privateKey,
+		Algorithm: jose.RS256,
+		Key:       oldManager.primary().Key,
 	}, nil)
 	if err != nil {
 		t.Fatalf("NewSigner: %v", err)
@@ -102,19 +112,20 @@ func TestJWTManagerParseTokenClaimsAcceptsOldKeyTokensAfterRotation(t *testing.T
 	}
 }
 
-func generateRSAKeyPairForTest(t *testing.T, dir string, prefix string) (string, string) {
+// generateKeyPairForTest creates a private key for alg and its public key
+// file in dir, returning both paths.
+func generateKeyPairForTest(t *testing.T, dir string, prefix string, alg string) (string, string) {
 	t.Helper()
 
 	privateKeyPath := filepath.Join(dir, prefix+".key")
 	publicKeyPath := filepath.Join(dir, prefix+".pub")
 
-	if err := generateRSAKey(privateKeyPath); err != nil {
-		t.Fatalf("generateRSAKey(%q): %v", privateKeyPath, err)
-	}
-
-	privateKey := loadRSAPrivateKey(privateKeyPath)
-	if publicKey := tryLoadRSAPublicKey(publicKeyPath, privateKey); publicKey == nil {
-		t.Fatalf("tryLoadRSAPublicKey(%q) returned nil", publicKeyPath)
+	if _, err := loadSigningKey(config.JwtSigningKeyConfig{
+		Algorithm:      alg,
+		PrivateKeyPath: privateKeyPath,
+		PublicKeyPath:  publicKeyPath,
+	}); err != nil {
+		t.Fatalf("loadSigningKey(%s, %q): %v", alg, privateKeyPath, err)
 	}
 
 	return privateKeyPath, publicKeyPath

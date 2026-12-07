@@ -76,7 +76,7 @@ func endApplicationSessions(tokenServices *tokens.Services, sid string, userIDs 
 			continue
 		}
 		if uri := client.BackchannelLogoutURI; uri != "" {
-			token, err := tokens.GenerateLogoutToken(tokenServices, session.ApplicationID.String(), session.UserID.String(), sid)
+			token, err := tokens.GenerateLogoutToken(tokenServices, session.ApplicationID.String(), client.IDTokenSignedResponseAlg, session.UserID.String(), sid)
 			if err != nil {
 				log.Printf("logout: signing a logout token: %v", err)
 			} else {

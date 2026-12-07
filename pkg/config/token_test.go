@@ -111,3 +111,72 @@ func TestTokenConfigPostProcessConfiguredValues(t *testing.T) {
 		t.Fatalf("IDToken.Duration = %v, want 6h", cfg.IDToken.Duration)
 	}
 }
+
+func TestJwtConfigMigrateLegacyAdditionalPublicKeyPaths(t *testing.T) {
+	t.Parallel()
+
+	cfg := JwtConfig{
+		SigningKeys:         []JwtSigningKeyConfig{{PublicKeyPath: "kept.pub"}},
+		JwtDeprecatedConfig: JwtDeprecatedConfig{AdditionalPublicKeyPaths: []string{"old.pub", " ", "kept.pub"}},
+	}
+	if err := cfg.PostProcess(); err != nil {
+		t.Fatalf("PostProcess: %v", err)
+	}
+
+	want := []JwtSigningKeyConfig{{PublicKeyPath: "kept.pub"}, {PublicKeyPath: "old.pub"}}
+	if len(cfg.SigningKeys) != len(want) || cfg.SigningKeys[0] != want[0] || cfg.SigningKeys[1] != want[1] {
+		t.Fatalf("SigningKeys = %+v, want %+v", cfg.SigningKeys, want)
+	}
+	if cfg.AdditionalPublicKeyPaths != nil {
+		t.Fatalf("AdditionalPublicKeyPaths = %v, want it cleared", cfg.AdditionalPublicKeyPaths)
+	}
+
+	cfg.MigrateLegacy()
+	if len(cfg.SigningKeys) != len(want) {
+		t.Fatalf("a second MigrateLegacy changed SigningKeys: %+v", cfg.SigningKeys)
+	}
+}
+
+func TestJwtConfigPostProcessValidatesSigningKeys(t *testing.T) {
+	t.Parallel()
+
+	for _, key := range []JwtSigningKeyConfig{
+		{PrivateKeyPath: "k.key"},
+		{Algorithm: "RS256"},
+	} {
+		cfg := JwtConfig{SigningKeys: []JwtSigningKeyConfig{key}}
+		if err := cfg.PostProcess(); err == nil {
+			t.Errorf("PostProcess accepted %+v", key)
+		}
+	}
+}
+
+func TestDeprecatedSettingsFindsSetDeprecatedFields(t *testing.T) {
+	t.Parallel()
+
+	cfg := MeilingConfig{}
+	if found := cfg.DeprecatedSettings(); len(found) != 0 {
+		t.Fatalf("DeprecatedSettings of an empty config = %+v", found)
+	}
+
+	cfg.TokenConfig.JWT.AdditionalPublicKeyPaths = []string{"old.pub"}
+	found := cfg.DeprecatedSettings()
+	if len(found) != 1 || found[0].Path != "token.jwt.additionalPublicKeyPaths" || found[0].Replacement == "" {
+		t.Fatalf("DeprecatedSettings = %+v, want token.jwt.additionalPublicKeyPaths", found)
+	}
+}
+
+type deprecatedSectionForTest struct {
+	Old string `json:"old" deprecated:"use new"`
+	New string `json:"new"`
+}
+
+func TestDeprecatedSettingsScansSections(t *testing.T) {
+	t.Parallel()
+
+	cfg := MeilingConfig{Sections: map[string]any{"vendor.thing": deprecatedSectionForTest{Old: "x"}}}
+	found := cfg.DeprecatedSettings()
+	if len(found) != 1 || found[0].Path != "vendor.thing.old" || found[0].Replacement != "use new" {
+		t.Fatalf("DeprecatedSettings = %+v, want vendor.thing.old", found)
+	}
+}

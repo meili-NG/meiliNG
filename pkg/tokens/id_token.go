@@ -68,7 +68,9 @@ type IDTokenPayload struct {
 	ACR      string   `json:"acr,omitempty" example:"2fa"`
 }
 
-func GenerateIDToken(tokenServices *Services, clientId string, userData IDTokenContent) (string, error) {
+// GenerateIDToken signs an ID token for clientId with alg, the client's
+// id_token_signed_response_alg; empty uses the primary algorithm.
+func GenerateIDToken(tokenServices *Services, clientId string, alg string, userData IDTokenContent) (string, error) {
 	tokenManager := tokenServices.JWT()
 	claims := tokenManager.GetClaims()
 	cfg := tokenConfig(tokenServices)
@@ -82,5 +84,5 @@ func GenerateIDToken(tokenServices *Services, clientId string, userData IDTokenC
 	userData.IssuedAt = jwt.NewNumericDate(time.Now())
 	userData.Expiry = jwt.NewNumericDate(time.Now().Add(tokenDuration(cfg.IDToken.Duration, defaultTokenConfig().IDToken.Duration)))
 
-	return tokenManager.GenerateTokenFromCustomClaims(userData, TokenTypeIDToken)
+	return tokenManager.GenerateTokenFromCustomClaimsWithAlgorithm(tokenManager.ClientAlgorithm(clientId, alg), userData, TokenTypeIDToken)
 }

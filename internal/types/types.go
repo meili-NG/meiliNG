@@ -657,6 +657,18 @@ type CreateClientSecretRequest struct {
 	Notes string `json:"notes" validate:"optional" required:"false"`
 }
 
+// ClientTokenSigningPayload sets how an OAuth2 client's ID tokens are signed.
+type ClientTokenSigningPayload struct {
+	IDTokenSignedResponseAlg string `json:"idTokenSignedResponseAlg" doc:"JWS algorithm the client's ID and logout tokens are signed with (id_token_signed_response_alg), one of availableAlgorithms; empty for the instance's primary algorithm" required:"false"`
+}
+
+// ClientTokenSigningSettings are an OAuth2 client's token signing settings
+// and the algorithms the instance can sign with.
+type ClientTokenSigningSettings struct {
+	ClientTokenSigningPayload
+	AvailableAlgorithms []string `json:"availableAlgorithms" doc:"Algorithms the instance has a signing key for; the first is its primary algorithm"`
+}
+
 // ClientLogoutSettings are an OAuth2 client's OpenID Connect logout settings.
 // An empty URI turns that kind of logout off for the client.
 type ClientLogoutSettings struct {

@@ -33,6 +33,26 @@ type DeleteRedirectURIInput struct {
 	RedirectURIID string `query:"redirectUriId" doc:"Redirect Uri ID" required:"true"`
 }
 
+// TokenSigningInput names the application whose token signing settings are read.
+type TokenSigningInput struct {
+	controllers.SessionAuthorizationHeaderInput
+	controllers.AppIDPathInput
+	controllers.OptionalUserIDQueryInput
+}
+
+// SetTokenSigningInput sets the application's token signing settings.
+type SetTokenSigningInput struct {
+	controllers.SessionAuthorizationHeaderInput
+	controllers.AppIDPathInput
+	controllers.OptionalUserIDQueryInput
+	Body types.ClientTokenSigningPayload
+}
+
+// TokenSigningOutput is the application's token signing settings.
+type TokenSigningOutput struct {
+	Body types.ClientTokenSigningSettings
+}
+
 // LogoutSettingsInput names the application whose logout settings are read.
 type LogoutSettingsInput struct {
 	controllers.SessionAuthorizationHeaderInput

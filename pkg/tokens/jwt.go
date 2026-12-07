@@ -1,12 +1,12 @@
 package tokens
 
 import (
-	"crypto/ecdsa"
-	"crypto/rsa"
+	"crypto"
 	stdjson "encoding/json"
 	"errors"
-	"strings"
-	"sync"
+	"fmt"
+	"log"
+	"slices"
 	"time"
 
 	"github.com/go-jose/go-jose/v4"
@@ -15,32 +15,39 @@ import (
 	meilingErrors "github.com/meili-NG/meiliNG/v2/pkg/errors"
 )
 
+// JWTManager signs and verifies Meiling's JWTs.
+//
+// It holds one signing key per algorithm. The first is the primary key: every
+// token is signed with it unless the caller asks for another algorithm, which
+// is how an OpenID Connect client gets ID tokens signed the way it registered
+// (id_token_signed_response_alg). All signing keys and any additional public
+// keys kept from a rotation verify tokens and are published in the JWKS.
 type JWTManager struct {
-	mu sync.Mutex
+	signingKeys      []jwtSigningKey
+	verificationKeys []jwtVerificationKey
 
-	privateKey *rsa.PrivateKey
-	publicKey  *rsa.PublicKey
-
-	privateECDSAKey *ecdsa.PrivateKey
-	publicECDSAKey  *ecdsa.PublicKey
-
-	algorithm           string
-	acceptingAlgorithms []string
+	acceptingAlgorithms []jose.SignatureAlgorithm
 
 	issuer           string
 	acceptingIssuers []string
 
-	keyID            string
-	verificationKeys []jwtVerificationKey
-
-	signer jose.Signer
-
 	claims claimsNamespaces
 }
 
+type jwtSigningKey struct {
+	Algorithm jose.SignatureAlgorithm
+	KeyID     string
+	Key       crypto.Signer
+	signer    jose.Signer
+}
+
+// jwtVerificationKey is a public key tokens may be signed with. Algorithm is
+// empty for an additional RSA key no RSA signing key gives an algorithm to;
+// it is tried for any accepted algorithm and go-jose rejects a mismatch.
 type jwtVerificationKey struct {
-	Key   any
-	KeyID string
+	Algorithm jose.SignatureAlgorithm
+	KeyID     string
+	Key       crypto.PublicKey
 }
 
 type JWTGlobalPrivateClaims struct {
@@ -59,6 +66,56 @@ type ExtendedJWTClaims struct {
 	KeyID string `json:"kid,omitempty"`
 }
 
+// primary returns the primary signing key.
+func (m *JWTManager) primary() jwtSigningKey {
+	return m.signingKeys[0]
+}
+
+// Algorithm returns the primary signing algorithm.
+func (m *JWTManager) Algorithm() string {
+	return string(m.primary().Algorithm)
+}
+
+// KeyID returns the primary signing key's ID.
+func (m *JWTManager) KeyID() string {
+	return m.primary().KeyID
+}
+
+// SigningAlgorithms lists the algorithms tokens can be signed with, the
+// primary first.
+func (m *JWTManager) SigningAlgorithms() []string {
+	return utils.Map(m.signingKeys, func(k jwtSigningKey) string { return string(k.Algorithm) })
+}
+
+// CanSignWith reports whether a signing key for alg is configured.
+func (m *JWTManager) CanSignWith(alg string) bool {
+	_, ok := m.signingKey(alg)
+	return ok
+}
+
+// ClientAlgorithm returns the algorithm to sign clientID's ID tokens with: alg,
+// its registered id_token_signed_response_alg, when a key for it is still
+// configured, and the primary algorithm otherwise.
+func (m *JWTManager) ClientAlgorithm(clientID, alg string) string {
+	if alg == "" || m.CanSignWith(alg) {
+		return alg
+	}
+	log.Printf("warning: client %s asks for %s-signed ID tokens but no %s signing key is configured; signing with %s", clientID, alg, alg, m.Algorithm())
+	return ""
+}
+
+func (m *JWTManager) signingKey(alg string) (jwtSigningKey, bool) {
+	if alg == "" {
+		return m.primary(), true
+	}
+	for _, key := range m.signingKeys {
+		if string(key.Algorithm) == alg {
+			return key, true
+		}
+	}
+	return jwtSigningKey{}, false
+}
+
 func (m *JWTManager) GetClaims() *ExtendedJWTClaims {
 	targetClaims := ExtendedJWTClaims{
 		Claims: jwt.Claims{
@@ -66,32 +123,20 @@ func (m *JWTManager) GetClaims() *ExtendedJWTClaims {
 			IssuedAt:  jwt.NewNumericDate(time.Now()),
 			NotBefore: jwt.NewNumericDate(time.Now()),
 		},
-		KeyID: m.keyID,
+		KeyID: m.KeyID(),
 	}
 
 	return &targetClaims
 }
 
-func (m *JWTManager) GetJWK() *jose.JSONWebKey {
-	keys := m.GetJWKs()
-	if len(keys) == 0 {
-		return nil
-	}
-
-	return &keys[0]
-}
-
+// GetJWKs returns every verification key as a public JWK, the primary first.
 func (m *JWTManager) GetJWKs() []jose.JSONWebKey {
-	if len(m.verificationKeys) == 0 {
-		return nil
-	}
-
 	keys := make([]jose.JSONWebKey, 0, len(m.verificationKeys))
 	for _, verificationKey := range m.verificationKeys {
 		keys = append(keys, jose.JSONWebKey{
 			Key:       verificationKey.Key,
 			KeyID:     verificationKey.KeyID,
-			Algorithm: m.algorithm,
+			Algorithm: string(verificationKey.Algorithm),
 			Use:       "sig",
 		})
 	}
@@ -112,9 +157,20 @@ func (m *JWTManager) GenerateTokenFromCustomClaims(claims any, tokenType string)
 }
 
 func (m *JWTManager) GenerateTokenFromCustomClaimsWithPrivateClaims(claims any, privateClaims JWTGlobalPrivateClaims) (string, error) {
-	signer, err := m.provisionSigner()
-	if err != nil {
-		return "", err
+	return m.generate("", claims, privateClaims)
+}
+
+// GenerateTokenFromCustomClaimsWithAlgorithm signs claims with the key for
+// alg, or the primary key when alg is empty. It fails when no key for alg is
+// configured.
+func (m *JWTManager) GenerateTokenFromCustomClaimsWithAlgorithm(alg string, claims any, tokenType string) (string, error) {
+	return m.generate(alg, claims, JWTGlobalPrivateClaims{TokenType: tokenType})
+}
+
+func (m *JWTManager) generate(alg string, claims any, privateClaims JWTGlobalPrivateClaims) (string, error) {
+	key, ok := m.signingKey(alg)
+	if !ok {
+		return "", fmt.Errorf("no JWT signing key for algorithm %q is configured", alg)
 	}
 
 	payload, err := m.claims.encode(claims)
@@ -151,7 +207,7 @@ func (m *JWTManager) GenerateTokenFromCustomClaimsWithPrivateClaims(claims any, 
 	for key, value := range payload {
 		object[key] = value
 	}
-	return jwt.Signed(signer).Claims(object).Serialize()
+	return jwt.Signed(key.signer).Claims(object).Serialize()
 }
 
 // ClaimsNamespace returns the namespace private claims are issued under.
@@ -159,49 +215,26 @@ func (m *JWTManager) ClaimsNamespace() string {
 	return m.claims.active
 }
 
-func (m *JWTManager) setupKeys() error {
-	_, err := m.provisionSigner()
-	if err != nil {
-		return err
-	}
-
-	return nil
-}
-
+// GetAcceptableAlgorithms returns the algorithms a token may be signed with:
+// those of the signing keys, then any extra accepting algorithms.
 func (m *JWTManager) GetAcceptableAlgorithms() []jose.SignatureAlgorithm {
-	if m.acceptingAlgorithms == nil || len(m.acceptingAlgorithms) == 0 {
-		return []jose.SignatureAlgorithm{
-			jose.SignatureAlgorithm(m.algorithm),
+	algorithms := make([]jose.SignatureAlgorithm, 0, len(m.signingKeys)+len(m.acceptingAlgorithms))
+	for _, key := range m.signingKeys {
+		algorithms = append(algorithms, key.Algorithm)
+	}
+	for _, alg := range m.acceptingAlgorithms {
+		if !slices.Contains(algorithms, alg) {
+			algorithms = append(algorithms, alg)
 		}
 	}
-
-	algorithms := []string{
-		m.algorithm,
-	}
-
-	for _, a := range m.acceptingAlgorithms {
-		if !utils.Contains(algorithms, a) {
-			algorithms = append(algorithms, a)
-		}
-	}
-
-	return utils.Map(algorithms, func(s string) jose.SignatureAlgorithm {
-		return jose.SignatureAlgorithm(s)
-	})
+	return algorithms
 }
 
 // parseSigned does not verify the signature; ParseTokenClaims does.
 func (m *JWTManager) parseSigned(token string) (*jwt.JSONWebToken, error) {
-	err := m.setupKeys()
-	if err != nil {
-		return nil, err
-	}
-
 	res, err := jwt.ParseSigned(token, m.GetAcceptableAlgorithms())
-
 	if err != nil {
-		thisError := meilingErrors.New(meilingErrors.ErrInvalidToken, err.Error())
-		return nil, thisError
+		return nil, meilingErrors.New(meilingErrors.ErrInvalidToken, err.Error())
 	}
 
 	return res, nil
@@ -230,7 +263,7 @@ func (m *JWTManager) parseAndValidateClaims(token string, destinations ...any) (
 	// Verify into raw bytes first so private claim names can be mapped from
 	// the wire namespace to the canonical one the destinations are tagged with.
 	var verified stdjson.RawMessage
-	if err := m.claimsWithVerificationKeys(object, &verified); err != nil {
+	if err := m.verify(object, &verified); err != nil {
 		return nil, err
 	}
 	payload, err := m.claims.decode(verified)
@@ -276,123 +309,47 @@ func (m *JWTManager) ParseTokenCustomClaims(token string, claims any) error {
 	return err
 }
 
-func (m *JWTManager) provisionSigner() (jose.Signer, error) {
-	if m.signer != nil {
-		return m.signer, nil
-	}
-
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.signer != nil {
-		return m.signer, nil
-	}
-
-	alg := jose.SignatureAlgorithm(m.algorithm)
-	var signer jose.Signer
-	signerOptions := (&jose.SignerOptions{}).WithHeader(jose.HeaderKey("kid"), m.keyID)
-
-	if m.privateKey == nil && m.privateECDSAKey != nil {
-		isECDSACompatible := strings.HasPrefix(m.algorithm, "ES")
-		// validate first
-		if !isECDSACompatible {
-			return nil, errors.New("ECDSA key is provided, but the algorithm is not ECDSA")
-		}
-
-		tmp, err := jose.NewSigner(jose.SigningKey{Algorithm: alg, Key: m.privateECDSAKey}, signerOptions)
-		if err != nil {
-			return nil, err
-		}
-
-		signer = tmp
-	} else if m.privateKey != nil && m.privateECDSAKey == nil {
-		isRSACompatible :=
-			strings.HasPrefix(m.algorithm, "RS") || strings.HasPrefix(m.algorithm, "PS")
-
-		// validate first
-		if !isRSACompatible {
-			return nil, errors.New("RSA key is provided, but the algorithm is not RSA")
-		}
-
-		tmp, err := jose.NewSigner(jose.SigningKey{Algorithm: alg, Key: m.privateKey}, signerOptions)
-		if err != nil {
-			return nil, err
-		}
-
-		signer = tmp
-	} else {
-		panic("Either RSA or ECDSA private key must be provided")
-	}
-
-	m.signer = signer
-	return signer, nil
-}
-
-func (m *JWTManager) verificationKey() any {
-	if len(m.verificationKeys) > 0 {
-		return m.verificationKeys[0].Key
-	}
-
-	if m.publicKey != nil {
-		return m.publicKey
-	}
-
-	if m.publicECDSAKey != nil {
-		return m.publicECDSAKey
-	}
-
-	return nil
-}
-
-func (m *JWTManager) addVerificationKey(key any, keyID string) {
-	if key == nil {
-		return
-	}
-
-	if keyID == "" {
-		keyID = generateKeyID(key)
-	}
-
+func (m *JWTManager) addVerificationKey(key jwtVerificationKey) {
 	for _, verificationKey := range m.verificationKeys {
-		if verificationKey.KeyID == keyID {
+		if verificationKey.KeyID == key.KeyID {
 			return
 		}
 	}
 
-	m.verificationKeys = append(m.verificationKeys, jwtVerificationKey{
-		Key:   key,
-		KeyID: keyID,
-	})
+	m.verificationKeys = append(m.verificationKeys, key)
 }
 
+// verificationKeysForToken returns the keys that may have signed object: those
+// fitting its algorithm, the one its kid names first.
 func (m *JWTManager) verificationKeysForToken(object *jwt.JSONWebToken) []jwtVerificationKey {
-	if len(m.verificationKeys) == 0 {
+	if len(object.Headers) == 0 {
 		return nil
 	}
+	header := object.Headers[0]
 
-	if object == nil || len(object.Headers) == 0 || object.Headers[0].KeyID == "" {
-		return m.verificationKeys
-	}
-
-	headerKeyID := object.Headers[0].KeyID
 	keys := make([]jwtVerificationKey, 0, len(m.verificationKeys))
-
 	for _, verificationKey := range m.verificationKeys {
-		if verificationKey.KeyID == headerKeyID {
+		if verificationKey.Algorithm == "" || string(verificationKey.Algorithm) == header.Algorithm {
 			keys = append(keys, verificationKey)
-			break
 		}
 	}
 
-	for _, verificationKey := range m.verificationKeys {
-		if verificationKey.KeyID != headerKeyID {
-			keys = append(keys, verificationKey)
-		}
+	if header.KeyID != "" {
+		slices.SortStableFunc(keys, func(a, b jwtVerificationKey) int {
+			switch {
+			case a.KeyID == header.KeyID && b.KeyID != header.KeyID:
+				return -1
+			case b.KeyID == header.KeyID && a.KeyID != header.KeyID:
+				return 1
+			}
+			return 0
+		})
 	}
 
 	return keys
 }
 
-func (m *JWTManager) claimsWithVerificationKeys(object *jwt.JSONWebToken, claims ...any) error {
+func (m *JWTManager) verify(object *jwt.JSONWebToken, claims ...any) error {
 	keys := m.verificationKeysForToken(object)
 	if len(keys) == 0 {
 		return errors.New("no public key loaded")

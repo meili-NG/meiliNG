@@ -1,7 +1,6 @@
 package tokens
 
 import (
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -124,19 +123,5 @@ func TestJWTManagerAcceptsConfiguredAlternateIssuer(t *testing.T) {
 
 func generateJWTIssuerValidationKeyPair(t *testing.T) (string, string) {
 	t.Helper()
-
-	dir := t.TempDir()
-	privateKeyPath := filepath.Join(dir, "jwt.key")
-	publicKeyPath := filepath.Join(dir, "jwt.pub")
-
-	if err := generateRSAKey(privateKeyPath); err != nil {
-		t.Fatalf("generateRSAKey(%q): %v", privateKeyPath, err)
-	}
-
-	privateKey := loadRSAPrivateKey(privateKeyPath)
-	if publicKey := tryLoadRSAPublicKey(publicKeyPath, privateKey); publicKey == nil {
-		t.Fatalf("tryLoadRSAPublicKey(%q) returned nil", publicKeyPath)
-	}
-
-	return privateKeyPath, publicKeyPath
+	return generateKeyPairForTest(t, t.TempDir(), "jwt", "RS256")
 }

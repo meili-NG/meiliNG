@@ -36,3 +36,31 @@ func (r *V2Router) registerOAuth2ClientLogoutRoutes(oauth2API huma.API) {
 		Security:    serverHelpers.SessionSecurity(),
 	}, ctrl.HandleSetLogoutSettings)
 }
+
+// registerOAuth2ClientTokenSigningRoutes registers how an application's
+// OpenID Connect ID tokens are signed (id_token_signed_response_alg).
+func (r *V2Router) registerOAuth2ClientTokenSigningRoutes(oauth2API huma.API) {
+	signingAPI := huma.NewGroup(oauth2API, "/token-signing")
+	signingAPI.UseMiddleware(middleware.HumaValidateApplicationOwnership("query"))
+	ctrl := r.registry.GetOAuth2().GetRedirectURIsController()
+
+	huma.Register(signingAPI, huma.Operation{
+		OperationID: "getOAuth2ClientTokenSigning",
+		Method:      http.MethodGet,
+		Path:        "/",
+		Summary:     "Get an application's token signing settings",
+		Description: "The algorithm the application's ID and logout tokens are signed with, and the algorithms the instance can sign with",
+		Tags:        []string{"oauth2_clients"},
+		Security:    serverHelpers.SessionSecurity(),
+	}, ctrl.HandleGetTokenSigning)
+
+	huma.Register(signingAPI, huma.Operation{
+		OperationID: "setOAuth2ClientTokenSigning",
+		Method:      http.MethodPut,
+		Path:        "/",
+		Summary:     "Set an application's token signing algorithm",
+		Description: "Sets the algorithm (id_token_signed_response_alg) the application's ID and logout tokens are signed with, such as ML-DSA-44 for post-quantum signatures. It must be one the instance has a signing key for; empty uses the primary algorithm",
+		Tags:        []string{"oauth2_clients"},
+		Security:    serverHelpers.SessionSecurity(),
+	}, ctrl.HandleSetTokenSigning)
+}
