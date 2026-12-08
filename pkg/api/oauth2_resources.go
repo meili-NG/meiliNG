@@ -255,8 +255,9 @@ func GetOAuth2ClientLogout(clientID string) (types.ClientLogoutSettings, error) 
 	}, nil
 }
 
-// SetOAuth2ClientLogout replaces the client's logout settings.
-func SetOAuth2ClientLogout(clientID string, settings types.ClientLogoutSettings) error {
+// SetOAuth2ClientLogout replaces the client's logout settings. Meiling calls
+// the back-channel logout URI itself, so it must pass egress.check.
+func SetOAuth2ClientLogout(cfg *config.MeilingConfig, clientID string, settings types.ClientLogoutSettings) error {
 	for _, uri := range settings.PostLogoutRedirectURIs {
 		if !validLogoutURI(uri) {
 			return meilingErrors.NewMeilingError(meilingErrors.ErrInvalidRequest, "invalid post-logout redirect uri: "+uri)
@@ -271,6 +272,11 @@ func SetOAuth2ClientLogout(clientID string, settings types.ClientLogoutSettings)
 	client, err := findOAuth2ClientByID(clientID)
 	if err != nil {
 		return err
+	}
+	if settings.BackchannelLogoutURI != "" && settings.BackchannelLogoutURI != client.BackchannelLogoutURI {
+		if err := checkEgress(cfg, client.ApplicationID.String(), settings.BackchannelLogoutURI); err != nil {
+			return err
+		}
 	}
 	db, err := getDB()
 	if err != nil {

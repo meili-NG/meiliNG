@@ -416,3 +416,29 @@ func TestLocalConfigOverridesTheSystemConfig(t *testing.T) {
 		t.Fatalf("instance.name without a local file = %q, want the system value", cfg.InstanceConfig.Name)
 	}
 }
+
+func TestEgressCheckLoads(t *testing.T) {
+	dir := writeConfig(t, "config.json", `{"egress": {"check": {
+		"enable": true,
+		"allow": ["10.20.0.0/16", "*.svc.cluster.local"],
+		"deny": ["169.254.169.254"],
+		"adminOverride": true
+	}}}`)
+
+	check := mustLoad(t, dir, nil).EgressConfig.Check
+	if !check.Enable || !check.BlockPrivate || !check.AdminOverride {
+		t.Fatalf("egress.check = %+v, want enabled, blockPrivate by default, adminOverride", check)
+	}
+	if len(check.Allow) != 2 || len(check.Deny) != 1 {
+		t.Fatalf("egress.check allow = %v, deny = %v", check.Allow, check.Deny)
+	}
+
+	if cfg := mustLoad(t, writeConfig(t, "config.json", "{}"), nil); cfg.EgressConfig.Check.Enable {
+		t.Fatal("egress.check.enable default should be false")
+	}
+
+	dir = writeConfig(t, "config.json", `{"egress": {"check": {"allow": ["http://10.0.0.0/8"]}}}`)
+	if _, err := loadConfig(dir, environ(nil)); err == nil {
+		t.Fatal("loadConfig accepted an allow entry that is a URL")
+	}
+}
