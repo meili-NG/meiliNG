@@ -76,7 +76,7 @@ func (c *RedirectURIsController) HandleGetLogoutSettings(ctx context.Context, in
 // HandleSetLogoutSettings replaces the application's logout settings.
 // NOTE: Ownership validation is enforced by middleware at the route level
 func (c *RedirectURIsController) HandleSetLogoutSettings(ctx context.Context, input *SetLogoutSettingsInput) (*LogoutSettingsOutput, error) {
-	if err := api.SetOAuth2ClientLogout(input.AppID, input.Body); err != nil {
+	if err := api.SetOAuth2ClientLogout(c.Config(), input.AppID, input.Body); err != nil {
 		return nil, err
 	}
 	settings, err := api.GetOAuth2ClientLogout(input.AppID)

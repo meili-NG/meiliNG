@@ -20,6 +20,7 @@ type MeilingConfig struct {
 	AdminConfig        AdminConfig        `json:"admin,omitempty"`
 	NotificationConfig NotificationConfig `json:"notification,omitempty"`
 	WebUIConfig        WebUIConfig        `json:"webui,omitempty"`
+	EgressConfig       EgressConfig       `json:"egress,omitempty"`
 
 	// Sections holds the loaded values of registered config sections, keyed
 	// by path. Read them with Section; see RegisterSection.
@@ -56,6 +57,11 @@ func (c *MeilingConfig) PostProcess() error {
 	}
 
 	err = c.WebUIConfig.PostProcess()
+	if err != nil {
+		return err
+	}
+
+	err = c.EgressConfig.PostProcess()
 	if err != nil {
 		return err
 	}
