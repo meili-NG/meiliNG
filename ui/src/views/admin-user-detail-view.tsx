@@ -204,10 +204,13 @@ export function AdminUserDetailView({
   const [backupRemaining, setBackupRemaining] = useState(0)
   const [ownedApps, setOwnedApps] = useState<Application[]>([])
   const [authorizedApps, setAuthorizedApps] = useState<Application[]>([])
+  // The application limit input; empty for the instance default.
+  const [appLimit, setAppLimit] = useState("")
   const [metadataText, setMetadataText] = useState("{}")
   const [locks, setLocks] = useState<Record<string, boolean>>({})
   const [initialLocks, setInitialLocks] = useState<Record<string, unknown>>({})
   const [loading, setLoading] = useState(true)
+  const [tab, setTab] = useState("overview")
   const [error, setError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
@@ -225,8 +228,9 @@ export function AdminUserDetailView({
   const [showBackupCodes, setShowBackupCodes] = useState(false)
   const [generatedCodes, setGeneratedCodes] = useState<string[] | null>(null)
 
+  // Only the first load shows the skeleton; reloads after an action keep the
+  // page, and the open tab, in place.
   const load = useCallback(async () => {
-    setLoading(true)
     setError(null)
     try {
       const [u, ud, em, ph, tp, wa, lg, cl, md, lock, st, bc, apps] =
@@ -251,6 +255,7 @@ export function AdminUserDetailView({
           adminListAuthorizedApps(userId).catch(() => [] as Application[]),
         ])
       setUser(u)
+      setAppLimit(u.maxApplications === undefined ? "" : String(u.maxApplications))
       setUserData(ud)
       setEmails(em)
       setPhones(ph)
@@ -431,7 +436,7 @@ export function AdminUserDetailView({
         </Alert>
       ) : null}
 
-      <Tabs defaultValue="overview">
+      <Tabs value={tab} onValueChange={(v) => setTab(String(v))}>
         <AdminPageTabs
           tabs={[
             { value: "overview", label: "Overview" },
@@ -852,6 +857,77 @@ export function AdminUserDetailView({
         </TabsContent>
 
         <TabsContent value="security" className="mt-4 flex flex-col gap-8">
+          <div className="grid gap-8 lg:grid-cols-2">
+            <AdminSection
+              title="Admin access"
+              action={
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={pending}
+                  onClick={() =>
+                    void run(
+                      () => adminUpdateUser(userId, { isAdmin: !user.isAdmin }),
+                      user.isAdmin ? "Admin access removed" : "Made an admin",
+                    )
+                  }
+                >
+                  {user.isAdmin ? "Remove admin" : "Make admin"}
+                </Button>
+              }
+            >
+              <AdminFieldGrid>
+                <AdminField label="Admin">
+                  {user.isAdmin ? "Yes" : "No"}
+                </AdminField>
+              </AdminFieldGrid>
+            </AdminSection>
+
+            <AdminSection
+              title="Application limit"
+              description="Applications this user may own. Empty for the instance default, 0 for no limit."
+              action={
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={
+                    pending ||
+                    !/^\d*$/.test(appLimit.trim()) ||
+                    appLimit.trim() ===
+                      (user.maxApplications === undefined
+                        ? ""
+                        : String(user.maxApplications))
+                  }
+                  onClick={() =>
+                    void run(
+                      () =>
+                        adminUpdateUser(userId, {
+                          maxApplications:
+                            appLimit.trim() === "" ? -1 : Number(appLimit),
+                        }),
+                      "Application limit saved",
+                    )
+                  }
+                >
+                  Save
+                </Button>
+              }
+            >
+              <AdminFieldGrid columns={1}>
+                <AdminField label="Limit">
+                  <Input
+                    type="number"
+                    min={0}
+                    placeholder="Instance default"
+                    value={appLimit}
+                    onChange={(e) => setAppLimit(e.target.value)}
+                  />
+                </AdminField>
+              </AdminFieldGrid>
+            </AdminSection>
+          </div>
+
           <AdminSection
             title="Two-factor"
             action={

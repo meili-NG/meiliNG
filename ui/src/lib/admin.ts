@@ -18,8 +18,10 @@ import { appPath, type Application } from "@/lib/applications"
 import type {
   Audience,
   ClientAudience,
+  ClientLogoutSettings,
   ClientSecret,
   ClientRedirectUri,
+  ClientTokenSigning,
 } from "@/lib/oauth2"
 
 
@@ -133,7 +135,12 @@ export async function adminGetUser(userId: string): Promise<UserSerialized> {
 
 export async function adminUpdateUser(
   userId: string,
-  body: { twoFactorEnabled?: boolean },
+  body: {
+    twoFactorEnabled?: boolean
+    isAdmin?: boolean
+    /** 0 for no cap; negative to fall back to the instance default. */
+    maxApplications?: number
+  },
 ): Promise<void> {
   await apiJson<unknown>(`/v2/users/${userId}/`, {
     method: "PUT",
@@ -645,6 +652,44 @@ export async function adminDeleteRedirectUri(
     appPath(appId, `oauth2/redirect_uris/?redirectUriId=${encodeURIComponent(uriId)}`),
     { method: "DELETE", headers: h() },
   )
+}
+
+export async function adminGetLogoutSettings(
+  appId: string,
+): Promise<ClientLogoutSettings> {
+  return apiJson<ClientLogoutSettings>(appPath(appId, "oauth2/logout/"), {
+    headers: h(),
+  })
+}
+
+export async function adminSetLogoutSettings(
+  appId: string,
+  settings: ClientLogoutSettings,
+): Promise<void> {
+  await apiJson<unknown>(appPath(appId, "oauth2/logout/"), {
+    method: "PUT",
+    headers: h(),
+    body: JSON.stringify(settings),
+  })
+}
+
+export async function adminGetTokenSigning(
+  appId: string,
+): Promise<ClientTokenSigning> {
+  return apiJson<ClientTokenSigning>(appPath(appId, "oauth2/token-signing/"), {
+    headers: h(),
+  })
+}
+
+export async function adminSetTokenSigning(
+  appId: string,
+  alg: string,
+): Promise<void> {
+  await apiJson<unknown>(appPath(appId, "oauth2/token-signing/"), {
+    method: "PUT",
+    headers: h(),
+    body: JSON.stringify({ idTokenSignedResponseAlg: alg }),
+  })
 }
 
 export async function adminGetAudiences(

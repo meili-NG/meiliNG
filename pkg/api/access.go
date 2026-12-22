@@ -70,6 +70,9 @@ func ParseAuthorization(cfg *config.MeilingConfig, tokenServices *tokens.Service
 		if principal := webui.AdminPrincipal(cfg, tokenServices, token); principal != nil {
 			return principal, nil
 		}
+		if principal, err := UserAdminPrincipal(cfg, tokenServices, token); err != nil || principal != nil {
+			return principal, err
+		}
 	}
 
 	return nil, meilingErrors.NewMeilingError(meilingErrors.ErrUnauthorized, "unsupported authorization method")
@@ -197,4 +200,40 @@ func requireSession(caller *tokens.Principal) (*tokens.SessionPayload, error) {
 		return nil, meilingErrors.NewMeilingError(meilingErrors.ErrAccessDenied, "this needs a session; admin credentials have none")
 	}
 	return caller.Session, nil
+}
+
+// UserAdminPrincipal returns the admin principal of a session token sent as an
+// admin credential: a session one of whose signed-in users an admin marked as
+// one, when admin.accept includes "user". It returns nil for any other token.
+func UserAdminPrincipal(cfg *config.MeilingConfig, tokenServices *tokens.Services, token string) (*tokens.Principal, error) {
+	if cfg == nil || !cfg.AdminConfig.Accepts(config.AdminAcceptUser) || token == "" {
+		return nil, nil
+	}
+
+	manager := tokenServices.Session()
+	payload, err := manager.Get(token)
+	if err != nil || !payload.IsNotBlank() || !payload.IsValid(manager) {
+		return nil, nil
+	}
+	if err := PruneInactiveSessionUsers(&payload, manager); err != nil {
+		return nil, err
+	}
+	if len(payload.Users) == 0 {
+		return nil, nil
+	}
+
+	db, err := getDB()
+	if err != nil {
+		return nil, err
+	}
+	var adminID string
+	if err := db.Model(&database.User{}).Where("id IN ? AND is_admin = ?", payload.Users, true).
+		Order("id").Limit(1).Pluck("id", &adminID).Error; err != nil {
+		return nil, meilingErrors.NewInternalServerError("failed to check admin users", err)
+	}
+	if adminID == "" {
+		return nil, nil
+	}
+
+	return &tokens.Principal{Kind: tokens.PrincipalUser, Session: &payload, ActorID: "user:" + adminID}, nil
 }

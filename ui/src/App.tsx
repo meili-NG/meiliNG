@@ -11,7 +11,6 @@ import { isAdminRoute } from "@/lib/paths"
 import {
   ensureSession,
   clearToken,
-  createSession,
   signOut,
   getToken,
   validateSession,
@@ -92,6 +91,7 @@ function AccountApp() {
     const nextAccounts = users.map((u) => ({
       id: u.id,
       label: accountLabel(u),
+      isAdmin: u.isAdmin,
     }))
     setAccounts(nextAccounts)
 
@@ -179,11 +179,8 @@ function AccountApp() {
   }, [])
 
   const handleSignedIn = useCallback(async () => {
-    try {
-      await createSession()
-    } catch {
-      /* renewal may fail, token might still work */
-    }
+    // The session keeps its token through sign-in; the server records who
+    // signed in, so there is nothing to renew here.
     try {
       const selected = await refreshAccounts()
       if (selected) {

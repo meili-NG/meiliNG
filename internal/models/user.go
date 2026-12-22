@@ -13,8 +13,11 @@ type UserFields struct {
 	Data             map[string]any `gorm:"column:data;type:JSON;serializer:json;not null" json:"-"`
 	TwoFactorEnabled bool           `gorm:"column:2fa_enabled;not null" json:"twoFactorEnabled"`
 	// MaxApplications overrides oauth2.maxApplications for this user when set.
-	MaxApplications *int       `gorm:"column:max_applications" json:"maxApplications,omitempty"`
-	DeletedAt       *time.Time `gorm:"column:deleted_at" json:"deletedAt,omitempty"`
+	MaxApplications *int `gorm:"column:max_applications" json:"maxApplications,omitempty"`
+	// IsAdmin lets the user act as an admin in the admin panel, when
+	// admin.accept includes "user".
+	IsAdmin   bool       `gorm:"column:is_admin;not null;default:false" json:"isAdmin"`
+	DeletedAt *time.Time `gorm:"column:deleted_at" json:"deletedAt,omitempty"`
 }
 
 // UserNameFields contains username-related fields.

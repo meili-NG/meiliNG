@@ -10,6 +10,7 @@ import {
   LifeBuoyIcon,
   LogOutIcon,
   PlusIcon,
+  ShieldCheckIcon,
   ShieldIcon,
   UserIcon,
 } from "lucide-react"
@@ -46,6 +47,7 @@ import {
   SidebarNavButton,
 } from "@/components/app-shell"
 import { useBranding } from "@/lib/branding"
+import { adminPanelPath } from "@/lib/paths"
 import { cn } from "@/lib/utils"
 
 export type DashboardScreen =
@@ -59,6 +61,8 @@ export type DashboardScreen =
 export type SessionAccount = {
   id: string
   label: string
+  /** An admin made this user an admin: they may open the admin panel. */
+  isAdmin?: boolean
 }
 
 const NAV_GROUPS: {
@@ -277,6 +281,24 @@ export function DashboardShell({
               </SidebarGroupContent>
             </SidebarGroup>
           ))}
+          {accounts.some((a) => a.isAdmin) ? (
+            <SidebarGroup>
+              <SidebarGroupLabel>Administration</SidebarGroupLabel>
+              <SidebarGroupContent>
+                <SidebarMenu>
+                  <SidebarMenuItem>
+                    <SidebarNavButton
+                      tooltip="Admin panel"
+                      onClick={() => window.location.assign(adminPanelPath())}
+                    >
+                      <ShieldCheckIcon />
+                      <span>Admin panel</span>
+                    </SidebarNavButton>
+                  </SidebarMenuItem>
+                </SidebarMenu>
+              </SidebarGroupContent>
+            </SidebarGroup>
+          ) : null}
         </SidebarContent>
 
         <SidebarFooter>

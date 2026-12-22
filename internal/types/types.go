@@ -33,6 +33,7 @@ type UserSerialized struct {
 	Phones           []string            `json:"phones" example:"+12025550123,+12025550124"`
 	TwoFactorEnabled bool                `json:"twoFactorEnabled" example:"true"`
 	MaxApplications  *int                `json:"maxApplications,omitempty" doc:"This user's cap on owned applications, when an admin set one"`
+	IsAdmin          bool                `json:"isAdmin" doc:"Whether the user may sign into the admin panel with their account"`
 	UserData         *SerializedUserData `json:"userData,omitempty"`
 	DeletedAt        *time.Time          `json:"deletedAt,omitempty" example:"2006-01-02T15:04:05Z"`
 }
@@ -191,6 +192,8 @@ type UpdateUserRequest struct {
 	TwoFactorEnabled *bool `json:"twoFactorEnabled,omitempty" example:"true"`
 	// MaxApplications is admin only.
 	MaxApplications *int `json:"maxApplications,omitempty" doc:"Admin only. Applications this user may own: 0 for no cap, a negative value to fall back to oauth2.maxApplications" example:"20"`
+	// IsAdmin is admin only.
+	IsAdmin *bool `json:"isAdmin,omitempty" doc:"Admin only. Whether the user may sign into the admin panel with their account" example:"true"`
 }
 
 type AddWebAuthnRequest struct {

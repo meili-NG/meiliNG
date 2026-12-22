@@ -44,6 +44,7 @@ type UpdateManagedUserRequest struct {
 	UserID           string
 	TwoFactorEnabled *bool
 	MaxApplications  *int
+	IsAdmin          *bool
 }
 
 type DeleteManagedUserRequest struct {
@@ -319,6 +320,19 @@ func UpdateManagedUser(req UpdateManagedUserRequest) error {
 			return err
 		}
 		if err := db.Model(user).Update("max_applications", limit).Error; err != nil {
+			return meilingErrors.NewInternalServerError("failed to update user", err)
+		}
+	}
+
+	if req.IsAdmin != nil {
+		if !req.Caller.IsAdmin() {
+			return meilingErrors.NewMeilingError(meilingErrors.ErrAccessDenied, "only an admin can change isAdmin")
+		}
+		db, err := getDB()
+		if err != nil {
+			return err
+		}
+		if err := db.Model(user).Update("is_admin", *req.IsAdmin).Error; err != nil {
 			return meilingErrors.NewInternalServerError("failed to update user", err)
 		}
 	}

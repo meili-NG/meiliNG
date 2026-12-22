@@ -104,6 +104,7 @@ func HumaConfig(name string) huma.Config {
 		},
 	}
 	config.OnAddOperation = append(config.OnAddOperation, removeDuplicateSecurityHeaderParams)
+	config.Transformers = append(config.Transformers, emptyListsNotNull)
 
 	return config
 }
@@ -298,4 +299,13 @@ func GetLanguageFromCtx(c *fiber.Ctx) string {
 	lang = strings.Split(langs[0], "-")[0]
 
 	return lang
+}
+
+// emptyListsNotNull sends a nil slice body as [] rather than null, so a list
+// endpoint with nothing to list still returns a list.
+func emptyListsNotNull(_ huma.Context, _ string, v any) (any, error) {
+	if rv := reflect.ValueOf(v); rv.Kind() == reflect.Slice && rv.IsNil() {
+		return reflect.MakeSlice(rv.Type(), 0, 0).Interface(), nil
+	}
+	return v, nil
 }

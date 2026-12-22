@@ -33,6 +33,7 @@ func (c *UserController) HandleUpdateUser(ctx context.Context, input *UpdateUser
 		UserID:           input.UserID,
 		TwoFactorEnabled: input.Body.TwoFactorEnabled,
 		MaxApplications:  input.Body.MaxApplications,
+		IsAdmin:          input.Body.IsAdmin,
 	}); err != nil {
 		return nil, err
 	}

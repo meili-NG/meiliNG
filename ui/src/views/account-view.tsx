@@ -57,6 +57,17 @@ const COMMON_TIMEZONES = [
   "Australia/Sydney",
 ]
 
+
+const LANGUAGES: Record<string, string> = {
+  en: "English",
+  ko: "한국어",
+  ja: "日本語",
+  zh: "中文",
+  es: "Español",
+  de: "Deutsch",
+  fr: "Français",
+}
+
 export function AccountView({
   userId,
   onSignOut,
@@ -207,6 +218,7 @@ export function AccountView({
 
             <SettingsRow label="Language">
               <Select
+                items={LANGUAGES}
                 value={editLanguage || undefined}
                 onValueChange={(value) => setEditLanguage(value ?? "")}
               >
@@ -214,13 +226,11 @@ export function AccountView({
                   <SelectValue placeholder="Select language" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="en">English</SelectItem>
-                  <SelectItem value="ko">한국어</SelectItem>
-                  <SelectItem value="ja">日本語</SelectItem>
-                  <SelectItem value="zh">中文</SelectItem>
-                  <SelectItem value="es">Español</SelectItem>
-                  <SelectItem value="de">Deutsch</SelectItem>
-                  <SelectItem value="fr">Français</SelectItem>
+                  {Object.entries(LANGUAGES).map(([code, label]) => (
+                    <SelectItem key={code} value={code}>
+                      {label}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </SettingsRow>

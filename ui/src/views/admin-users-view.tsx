@@ -251,6 +251,8 @@ export function AdminUsersView({ onSelectUser }: AdminUsersViewProps) {
                   <TableCell>
                     {user.deletedAt ? (
                       <Badge variant="destructive">Deleted</Badge>
+                    ) : user.isAdmin ? (
+                      <Badge variant="secondary">Admin</Badge>
                     ) : (
                       <span className="text-muted-foreground">Active</span>
                     )}

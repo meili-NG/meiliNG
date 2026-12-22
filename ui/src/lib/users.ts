@@ -10,6 +10,10 @@ export type UserSerialized = {
   emails: string[]
   phones: string[]
   twoFactorEnabled: boolean
+  /** May sign into the admin panel with their account. */
+  isAdmin?: boolean
+  /** An admin-set cap on owned applications; absent for the instance default. */
+  maxApplications?: number
   userData?: UserData
   deletedAt?: string
 }

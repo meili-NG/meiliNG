@@ -27,6 +27,13 @@ import {
 
 type Hint = "access_token" | "refresh_token" | "id_token"
 
+
+const HINT_LABELS: Record<Hint, string> = {
+  access_token: "Access token",
+  refresh_token: "Refresh token",
+  id_token: "ID token",
+}
+
 export function AdminTokenDebugView() {
   const [token, setToken] = useState("")
   const [hint, setHint] = useState<Hint>("access_token")
@@ -126,6 +133,7 @@ export function AdminTokenDebugView() {
             <Field>
               <FieldLabel>Type hint</FieldLabel>
               <Select
+                items={HINT_LABELS}
                 value={hint}
                 onValueChange={(value) => setHint(value as Hint)}
               >
@@ -133,9 +141,11 @@ export function AdminTokenDebugView() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="access_token">Access token</SelectItem>
-                  <SelectItem value="refresh_token">Refresh token</SelectItem>
-                  <SelectItem value="id_token">ID token</SelectItem>
+                  {Object.entries(HINT_LABELS).map(([value, label]) => (
+                    <SelectItem key={value} value={value}>
+                      {label}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </Field>

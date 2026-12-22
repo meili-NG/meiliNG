@@ -72,10 +72,14 @@ import {
   adminGetAudiences,
   adminGetApplication,
   adminGetApplicationPermissions,
+  adminGetLogoutSettings,
   adminGetRedirectUris,
   adminGetSecrets,
+  adminGetTokenSigning,
   adminListRegisteredAudiences,
   adminSetApplicationPermissions,
+  adminSetLogoutSettings,
+  adminSetTokenSigning,
   adminUnassignAudience,
   adminUpdateApplication,
   listAllApplications,
@@ -88,8 +92,10 @@ import type { Application } from "@/lib/applications";
 import type {
   Audience,
   ClientAudience,
+  ClientLogoutSettings,
   ClientRedirectUri,
   ClientSecret,
+  ClientTokenSigning,
 } from "@/lib/oauth2";
 import {
   ancestorsOf,
@@ -397,6 +403,12 @@ function AdminApplicationDetail({
   );
   const [newUri, setNewUri] = useState("");
   const [newAudience, setNewAudience] = useState("");
+  const [logout, setLogout] = useState<ClientLogoutSettings | null>(null);
+  const [newPostLogoutUri, setNewPostLogoutUri] = useState("");
+  const [backchannelUri, setBackchannelUri] = useState("");
+  const [frontchannelUri, setFrontchannelUri] = useState("");
+  const [signing, setSigning] = useState<ClientTokenSigning | null>(null);
+  const [signingAlg, setSigningAlg] = useState("");
   const [showDelete, setShowDelete] = useState(false);
 
   const [tab, setTab] = useState("application");
@@ -406,12 +418,14 @@ function AdminApplicationDetail({
   const load = useCallback(async () => {
     setError(null);
     try {
-      const [c, s, r, a, registered] = await Promise.all([
+      const [c, s, r, a, registered, l, t] = await Promise.all([
         adminGetApplication(appId),
         adminGetSecrets(appId).catch(() => [] as ClientSecret[]),
         adminGetRedirectUris(appId).catch(() => [] as ClientRedirectUri[]),
         adminGetAudiences(appId).catch(() => [] as ClientAudience[]),
         adminListRegisteredAudiences().catch(() => [] as Audience[]),
+        adminGetLogoutSettings(appId).catch(() => null),
+        adminGetTokenSigning(appId).catch(() => null),
       ]);
       setApp(c);
       setName(c.name);
@@ -420,6 +434,11 @@ function AdminApplicationDetail({
       setUris(r);
       setAudiences(a);
       setRegisteredAudiences(registered);
+      setLogout(l);
+      setBackchannelUri(l?.backchannelLogoutUri ?? "");
+      setFrontchannelUri(l?.frontchannelLogoutUri ?? "");
+      setSigning(t);
+      setSigningAlg(t?.idTokenSignedResponseAlg ?? "");
     } catch (err) {
       setError(
         err instanceof ApiError ? err.message : "Failed to load application",
@@ -532,6 +551,7 @@ function AdminApplicationDetail({
             { value: "application", label: "Application" },
             { value: "permissions", label: "Permissions" },
             { value: "oauth2", label: "OAuth2" },
+            { value: "logout", label: "Logout" },
           ]}
         />
 
@@ -809,6 +829,165 @@ function AdminApplicationDetail({
                 )}
               </TableBody>
             </Table>
+          </AdminSection>
+          <AdminSection
+            title="ID token signing"
+            description="The algorithm this application's ID and logout tokens are signed with."
+            action={
+              <Button
+                type="button"
+                size="sm"
+                disabled={
+                  pending ||
+                  !signing ||
+                  signingAlg === signing.idTokenSignedResponseAlg
+                }
+                onClick={() =>
+                  void run(
+                    () => adminSetTokenSigning(appId, signingAlg),
+                    "ID token signing saved",
+                  )
+                }
+              >
+                Save
+              </Button>
+            }
+          >
+            <AdminFieldGrid columns={1}>
+              <AdminField label="Algorithm">
+                {signing ? (
+                  <SigningAlgorithmSelect
+                    algorithms={signing.availableAlgorithms}
+                    value={signingAlg}
+                    onChange={setSigningAlg}
+                  />
+                ) : (
+                  <span className="text-muted-foreground">Unavailable</span>
+                )}
+              </AdminField>
+            </AdminFieldGrid>
+          </AdminSection>
+        </TabsContent>
+
+        <TabsContent
+          value="logout"
+          className="mt-4 grid items-start gap-8 lg:grid-cols-2"
+        >
+          <AdminSection
+            title="Post-logout redirect URIs"
+            description="Where an RP-initiated logout may return to, matched exactly."
+          >
+            <AddRow
+              placeholder="https://…"
+              value={newPostLogoutUri}
+              onChange={setNewPostLogoutUri}
+              disabled={pending || !logout}
+              onAdd={() =>
+                void run(async () => {
+                  if (!logout) return;
+                  await adminSetLogoutSettings(appId, {
+                    ...logout,
+                    postLogoutRedirectUris: [
+                      ...logout.postLogoutRedirectUris,
+                      newPostLogoutUri.trim(),
+                    ],
+                  });
+                  setNewPostLogoutUri("");
+                })
+              }
+            />
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>URI</TableHead>
+                  <TableHead className="w-20" />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {!logout || logout.postLogoutRedirectUris.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={2} className="text-muted-foreground">
+                      No post-logout redirect URIs.
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  logout.postLogoutRedirectUris.map((uri) => (
+                    <TableRow key={uri}>
+                      <TableCell className="font-mono text-xs whitespace-normal">
+                        {uri}
+                      </TableCell>
+                      <TableCell>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          disabled={pending}
+                          onClick={() =>
+                            void run(() =>
+                              adminSetLogoutSettings(appId, {
+                                ...logout,
+                                postLogoutRedirectUris:
+                                  logout.postLogoutRedirectUris.filter(
+                                    (u) => u !== uri,
+                                  ),
+                              }),
+                            )
+                          }
+                        >
+                          Remove
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </AdminSection>
+
+          <AdminSection
+            title="Logout notifications"
+            description="How this application is told a user signed out. Empty for none."
+            action={
+              <Button
+                type="button"
+                size="sm"
+                disabled={
+                  pending ||
+                  !logout ||
+                  (backchannelUri === logout.backchannelLogoutUri &&
+                    frontchannelUri === logout.frontchannelLogoutUri)
+                }
+                onClick={() =>
+                  void run(async () => {
+                    if (!logout) return;
+                    await adminSetLogoutSettings(appId, {
+                      ...logout,
+                      backchannelLogoutUri: backchannelUri.trim(),
+                      frontchannelLogoutUri: frontchannelUri.trim(),
+                    });
+                  }, "Logout notifications saved")
+                }
+              >
+                Save
+              </Button>
+            }
+          >
+            <AdminFieldGrid columns={1}>
+              <AdminField label="Back-channel logout URI">
+                <Input
+                  placeholder="https://…"
+                  value={backchannelUri}
+                  onChange={(e) => setBackchannelUri(e.target.value)}
+                />
+              </AdminField>
+              <AdminField label="Front-channel logout URI">
+                <Input
+                  placeholder="https://…"
+                  value={frontchannelUri}
+                  onChange={(e) => setFrontchannelUri(e.target.value)}
+                />
+              </AdminField>
+            </AdminFieldGrid>
           </AdminSection>
         </TabsContent>
 
@@ -1193,6 +1372,48 @@ function ApplicationPermissionLimitSection({ appId }: { appId: string }) {
 }
 
 /** An input with an Add button that stacks on narrow screens. */
+// The value the algorithm select uses for the instance's primary algorithm,
+// which the API names with an empty string.
+const PRIMARY_ALGORITHM = "__primary__";
+
+function SigningAlgorithmSelect({
+  algorithms,
+  value,
+  onChange,
+}: {
+  algorithms: string[];
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const items: Record<string, string> = {
+    [PRIMARY_ALGORITHM]: algorithms[0]
+      ? `Instance default (${algorithms[0]})`
+      : "Instance default",
+  };
+  for (const alg of algorithms) items[alg] = alg;
+
+  return (
+    <Select
+      items={items}
+      value={value || PRIMARY_ALGORITHM}
+      onValueChange={(selected) =>
+        onChange(!selected || selected === PRIMARY_ALGORITHM ? "" : selected)
+      }
+    >
+      <SelectTrigger className="w-full">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {Object.entries(items).map(([alg, label]) => (
+          <SelectItem key={alg} value={alg}>
+            {label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
 function AddRow({
   placeholder,
   value,
@@ -1258,6 +1479,9 @@ function AssignAudienceRow({
       }}
     >
       <Select
+        items={Object.fromEntries(
+          options.map((option) => [option.id, option.audience]),
+        )}
         value={value}
         onValueChange={(selected) => onChange(selected ?? "")}
       >

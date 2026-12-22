@@ -14,6 +14,9 @@ const (
 	// AdminAcceptService is an OAuth2 access token a client got for
 	// admin.adminTokenAudience, which only an admin can assign to it.
 	AdminAcceptService = "service"
+	// AdminAcceptUser is the session of a signed-in user an admin marked as
+	// one, sent with admin.adminTokenMethod.
+	AdminAcceptUser = "user"
 )
 
 type AdminConfig struct {
@@ -21,9 +24,9 @@ type AdminConfig struct {
 	AdminTokenAudience string   `json:"adminTokenAudience"`
 	AdminTokens        []string `json:"adminTokens"`
 	// Accept lists the kinds of credential treated as an admin: token,
-	// bootstrap and service. Each still needs its own settings. An empty list
-	// admits no admin.
-	Accept []string `json:"accept" default:"token,bootstrap"`
+	// bootstrap, service and user. Each still needs its own settings. An
+	// empty list admits no admin.
+	Accept []string `json:"accept" default:"token,bootstrap,user"`
 }
 
 // Accepts reports whether credentials of kind are admitted as an admin.
@@ -34,8 +37,8 @@ func (c AdminConfig) Accepts(kind string) bool {
 // Validate rejects unknown kinds in admin.accept.
 func (c AdminConfig) Validate() error {
 	for _, kind := range c.Accept {
-		if kind != AdminAcceptToken && kind != AdminAcceptBootstrap && kind != AdminAcceptService {
-			return fmt.Errorf("admin.accept: unknown credential kind %q (known: token, bootstrap, service)", kind)
+		if kind != AdminAcceptToken && kind != AdminAcceptBootstrap && kind != AdminAcceptService && kind != AdminAcceptUser {
+			return fmt.Errorf("admin.accept: unknown credential kind %q (known: token, bootstrap, service, user)", kind)
 		}
 	}
 	return nil

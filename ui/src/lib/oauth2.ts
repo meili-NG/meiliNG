@@ -200,3 +200,58 @@ export async function confirmEndSession(
     }),
   })
 }
+
+/* ── Logout and token signing settings ───────────────── */
+
+/** A client's OpenID Connect logout settings; an empty URI turns that kind of
+ * logout off. */
+export type ClientLogoutSettings = {
+  postLogoutRedirectUris: string[]
+  backchannelLogoutUri: string
+  frontchannelLogoutUri: string
+}
+
+/** How a client's ID and logout tokens are signed. An empty algorithm is the
+ * instance's primary one, the first of availableAlgorithms. */
+export type ClientTokenSigning = {
+  idTokenSignedResponseAlg: string
+  availableAlgorithms: string[]
+}
+
+export async function getLogoutSettings(
+  appId: string,
+): Promise<ClientLogoutSettings> {
+  return apiJson<ClientLogoutSettings>(appPath(appId, "oauth2/logout/"), {
+    headers: authHeaders(),
+  })
+}
+
+export async function setLogoutSettings(
+  appId: string,
+  settings: ClientLogoutSettings,
+): Promise<void> {
+  await apiJson<unknown>(appPath(appId, "oauth2/logout/"), {
+    method: "PUT",
+    headers: authHeaders(),
+    body: JSON.stringify(settings),
+  })
+}
+
+export async function getTokenSigning(
+  appId: string,
+): Promise<ClientTokenSigning> {
+  return apiJson<ClientTokenSigning>(appPath(appId, "oauth2/token-signing/"), {
+    headers: authHeaders(),
+  })
+}
+
+export async function setTokenSigning(
+  appId: string,
+  alg: string,
+): Promise<void> {
+  await apiJson<unknown>(appPath(appId, "oauth2/token-signing/"), {
+    method: "PUT",
+    headers: authHeaders(),
+    body: JSON.stringify({ idTokenSignedResponseAlg: alg }),
+  })
+}

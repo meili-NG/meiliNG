@@ -112,6 +112,7 @@ func (u *User) Serialize() types.UserSerialized {
 		Phones:           u.GetPhonesStrings(),
 		TwoFactorEnabled: u.TwoFactorEnabled,
 		MaxApplications:  u.MaxApplications,
+		IsAdmin:          u.IsAdmin,
 		DeletedAt:        u.DeletedAt,
 	}
 

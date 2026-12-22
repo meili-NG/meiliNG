@@ -102,6 +102,15 @@ func validateApplicationOwnership(c *fiber.Ctx, userIDLocation string) error {
 		return nil
 	}
 
+	// user_id is optional: without it, any user signed into the session who
+	// owns the application will do, as CheckApplicationOwnership allows.
+	if userIDLocation == "query" && c.Query("user_id") == "" {
+		if !application.HasOwner || !session.HasUser(application.OwnerID) {
+			return meilingErrors.NewMeilingError(meilingErrors.ErrUnauthorized, "you are not owner of this application")
+		}
+		return nil
+	}
+
 	user, err := GetUserFromSession(c, userIDLocation)
 	if err != nil {
 		return err

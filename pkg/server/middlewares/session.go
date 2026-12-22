@@ -50,6 +50,9 @@ func adminPrincipal(cfg *config.MeilingConfig, tokenServices *tokens.Services, t
 		if principal := webui.AdminPrincipal(cfg, tokenServices, token); principal != nil {
 			return principal, nil
 		}
+		if principal, err := api.UserAdminPrincipal(cfg, tokenServices, token); err != nil || principal != nil {
+			return principal, err
+		}
 	}
 
 	// Check the token type before assuming it's a session token.
@@ -173,7 +176,8 @@ func TryCheckSession(a *app.Meiling) fiber.Handler {
 }
 
 // validateAdmin requires an admin principal: an admin token or an M2M access
-// token for the admin audience. A session is never an admin.
+// token for the admin audience, or the session of an admin user sent as an
+// admin credential. A session sent as a session is never an admin.
 func validateAdmin(a *app.Meiling, c *fiber.Ctx) error {
 	if GetPrincipal(c) == nil {
 		if err := validateSession(a, c); err != nil {

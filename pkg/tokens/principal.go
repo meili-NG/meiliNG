@@ -17,13 +17,16 @@ const (
 	PrincipalAdminToken PrincipalKind = "admin_token"
 	// PrincipalService is an M2M access token for the admin audience.
 	PrincipalService PrincipalKind = "service"
+	// PrincipalUser is the session of a user an admin marked as one, sent
+	// as an admin credential. Sent as an ordinary session it is not an admin.
+	PrincipalUser PrincipalKind = "user"
 )
 
 // Principal is who is calling. A session acts for the users signed into it.
-// An admin credential acts on any user, has no session, and cannot sign in.
+// An admin credential acts on any user and cannot sign in.
 type Principal struct {
 	Kind PrincipalKind
-	// Session is set only for PrincipalSession.
+	// Session is set for PrincipalSession and PrincipalUser.
 	Session *SessionPayload
 	// ActorID names an admin credential in logs without revealing it, e.g.
 	// "admin_token:3f2a91c0" or "service:<client id>". Empty for sessions.
@@ -37,7 +40,7 @@ func SessionPrincipal(session *SessionPayload) *Principal {
 
 // IsAdmin reports whether p is an admin credential.
 func (p *Principal) IsAdmin() bool {
-	return p != nil && (p.Kind == PrincipalAdminToken || p.Kind == PrincipalService)
+	return p != nil && (p.Kind == PrincipalAdminToken || p.Kind == PrincipalService || p.Kind == PrincipalUser)
 }
 
 // HasUser reports whether p may act as the user with id: an admin always,

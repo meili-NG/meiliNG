@@ -20,6 +20,7 @@ import {
   setAdminToken,
 } from "@/lib/admin-session"
 import { accountUiPath } from "@/lib/paths"
+import { getToken } from "@/lib/session"
 
 type AdminGateViewProps = {
   instanceName: string
@@ -27,7 +28,8 @@ type AdminGateViewProps = {
 }
 
 export function AdminGateView({ instanceName, onAuthed }: AdminGateViewProps) {
-  const [method, setMethod] = useState("token")
+  // Default to the account when one is signed in.
+  const [method, setMethod] = useState(() => (getToken() ? "account" : "token"))
   const [error, setError] = useState<string | null>(null)
   const [errorVariant, setErrorVariant] = useState<"destructive" | "warning">(
     "destructive",
@@ -85,7 +87,7 @@ export function AdminGateView({ instanceName, onAuthed }: AdminGateViewProps) {
     }
 
     const tab = params.get("tab")
-    if (tab && ["token", "m2m", "jwt"].includes(tab)) target = tab
+    if (tab && ["account", "token", "m2m", "jwt"].includes(tab)) target = tab
 
     if (target) setMethod(target)
 
@@ -146,6 +148,22 @@ export function AdminGateView({ instanceName, onAuthed }: AdminGateViewProps) {
     }, "Invalid admin token")
   }
 
+  // A user an admin made an admin signs in with their account's session,
+  // sent with the admin header.
+  const sessionToken = getToken()
+  function onAccountSubmit(event?: FormEvent) {
+    event?.preventDefault()
+    void submit(async () => {
+      if (!sessionToken) throw new ApiError("Sign into your account first.")
+      const header =
+        customHeader && tokenMethod.trim()
+          ? tokenMethod.trim()
+          : DEFAULT_ADMIN_TOKEN_METHOD
+      setAdminToken(sessionToken, header)
+      await finishIfAdmin()
+    }, "Your account has no admin access")
+  }
+
   function onM2MSubmit(event?: FormEvent) {
     event?.preventDefault()
     void submit(async () => {
@@ -199,11 +217,37 @@ export function AdminGateView({ instanceName, onAuthed }: AdminGateViewProps) {
       }
     >
       <Tabs value={method} onValueChange={setMethod}>
-        <TabsList className="grid w-full grid-cols-3">
+        <TabsList className="grid w-full grid-cols-4">
+          <TabsTrigger value="account">Account</TabsTrigger>
           <TabsTrigger value="token">Token</TabsTrigger>
           <TabsTrigger value="m2m">M2M</TabsTrigger>
           <TabsTrigger value="jwt">JWT</TabsTrigger>
         </TabsList>
+
+        <TabsContent value="account" className="mt-4">
+          <form className="flex flex-col gap-4" onSubmit={onAccountSubmit}>
+            <p className="text-sm text-muted-foreground">
+              {sessionToken
+                ? "Continue with the account you are signed into, if an admin made it an admin."
+                : "Sign into your account first, then come back here."}
+            </p>
+            {error && method === "account" ? (
+              <AuthAlert message={error} variant={errorVariant} />
+            ) : null}
+            {sessionToken ? (
+              <PendingButton pending={pending} type="submit" className="w-full">
+                Continue
+              </PendingButton>
+            ) : (
+              <a
+                href={accountUiPath()}
+                className="text-sm underline-offset-4 hover:underline"
+              >
+                Sign in
+              </a>
+            )}
+          </form>
+        </TabsContent>
 
         <TabsContent value="token" className="mt-4">
           <form className="flex flex-col gap-4" onSubmit={onTokenSubmit}>
